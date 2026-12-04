@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import type { OrganId } from '../types/clinical';
 import { ABLATION_BAND_CURVE } from '../engine/clinicalPresets';
+import {
+  ADRENAL_BIO_SPEC,
+  createWetBiologicalMaterial,
+  ORGAN_BIO_SPECS,
+  VEIN_VESSEL_BIO_SPEC,
+} from './biologicalMaterials';
 import type { OrganMaterialSet } from './proceduralMaterials';
 import {
   attachThermalHeatmapToMaterial,
@@ -25,8 +31,8 @@ function createSculptedOrganGeometry(
   ry: number,
   rz: number,
   deform: (x: number, y: number, z: number, out: THREE.Vector3) => void,
-  widthSegs = 36,
-  heightSegs = 28,
+  widthSegs = 56,
+  heightSegs = 44,
 ): THREE.BufferGeometry {
   const geo = new THREE.SphereGeometry(1, widthSegs, heightSegs);
   const pos = geo.attributes.position;
@@ -44,6 +50,33 @@ function createSculptedOrganGeometry(
   geo.computeBoundingBox();
   geo.computeBoundingSphere();
   return geo;
+}
+
+/**
+ * Averages normals across the UV wrap seam (j=0 and j=radialSegs) of a TubeGeometry
+ * so translucent & glossy PBR shading never shows a longitudinal lighting seam.
+ */
+function smoothTubeSeamNormals(
+  geo: THREE.BufferGeometry,
+  tubularSegs: number,
+  radialSegs: number,
+): void {
+  const norm = geo.getAttribute('normal') as THREE.BufferAttribute | undefined;
+  if (!norm) return;
+  const stride = radialSegs + 1;
+  const n0 = new THREE.Vector3();
+  const n1 = new THREE.Vector3();
+  for (let i = 0; i <= tubularSegs; i++) {
+    const a = i * stride;
+    const b = i * stride + radialSegs;
+    if (b >= norm.count) continue;
+    n0.fromBufferAttribute(norm, a);
+    n1.fromBufferAttribute(norm, b);
+    n0.add(n1).normalize();
+    norm.setXYZ(a, n0.x, n0.y, n0.z);
+    norm.setXYZ(b, n0.x, n0.y, n0.z);
+  }
+  norm.needsUpdate = true;
 }
 
 export function buildProceduralUpperAbdomen(
@@ -77,83 +110,87 @@ export function buildProceduralUpperAbdomen(
   };
 
   // ---------------------------------------------------------------------------
-  // 1. PROXIMAL STOMACH & GASTRIC FUNDUS + PER-SEGMENT ABLATION BAND
+  // 1. SEAMLESS SCULPTED PROXIMAL STOMACH & FUNDUS + ABLATION BAND
   // ---------------------------------------------------------------------------
   const stomachGroup = makeGroup('stomach');
+  const stomachSpec = ORGAN_BIO_SPECS.stomach;
   const stomachMat = materials.createOrganMaterial({
-    color: '#D88C84',
-    accent: '#A45350',
-    seed: 11,
-    roughness: 0.45,
-    clearcoat: 0.4,
+    organId: 'stomach',
     opacity: 0.34,
-    doubleSide: true,
-    veinDensity: 0.5,
+    doubleSide: false,
   });
   attachThermalHeatmapToMaterial(stomachMat, heatmapUniforms, {
     isTargetNerve: false,
     applyHeatmap: false,
-    solidCutHex: '#B8726B',
+    solidCutHex: stomachSpec.solidCutHex,
+    bioSpec: stomachSpec,
   });
 
   const stomachSpine = new THREE.CatmullRomCurve3([
     new THREE.Vector3(73, 150, 89),
-    new THREE.Vector3(97, 137, 94),
+    new THREE.Vector3(97, 138, 94),
     new THREE.Vector3(114, 114, 96),
     new THREE.Vector3(96, 76, 108),
     new THREE.Vector3(64, 62, 116),
     new THREE.Vector3(34, 72, 106),
   ]);
 
-  const stomachBodyGeo = trackGeo(new THREE.TubeGeometry(stomachSpine, 56, 1, 28, false));
+  const ST_TUBULAR = 96;
+  const ST_RADIAL = 48;
+  const stomachBodyGeo = trackGeo(
+    new THREE.TubeGeometry(stomachSpine, ST_TUBULAR, 1, ST_RADIAL, false),
+  );
   const stPos = stomachBodyGeo.attributes.position;
   const stTmp = new THREE.Vector3();
   const stCenter = new THREE.Vector3();
-  const ringCount = 57;
-  const radialVerts = 29;
+  const ringCount = ST_TUBULAR + 1;
+  const radialVerts = ST_RADIAL + 1;
+
   const radiiProfile = (u: number) => {
-    if (u < 0.14) return 11 + (u / 0.14) * 16;
-    if (u < 0.42) return 27 + Math.sin(((u - 0.14) / 0.28) * Math.PI) * 9;
-    if (u < 0.78) return 26 - ((u - 0.42) / 0.36) * 9;
-    return 17 - ((u - 0.78) / 0.22) * 8;
+    if (u < 0.14) return 9.6 + THREE.MathUtils.smoothstep(u, 0, 0.14) * 19.4;
+    if (u < 0.44) return 29 + Math.sin(((u - 0.14) / 0.3) * Math.PI) * 10.5;
+    if (u < 0.78) return 28 - ((u - 0.44) / 0.34) * 10.5;
+    return 17.5 - THREE.MathUtils.smoothstep(u, 0.78, 1.0) * 9.5;
   };
+
   for (let i = 0; i < ringCount; i++) {
     const u = i / (ringCount - 1);
     stomachSpine.getPointAt(u, stCenter);
     const rad = radiiProfile(u);
+    // Smooth superior-leftward fundus dome flare integrated directly into the stomach silhouette
+    const fundusFlare = Math.exp(-((u - 0.23) ** 2) / 0.015);
     for (let j = 0; j < radialVerts; j++) {
       const idx = i * radialVerts + j;
       if (idx >= stPos.count) continue;
       stTmp.fromBufferAttribute(stPos, idx).sub(stCenter);
-      const angle = (j / (radialVerts - 1)) * Math.PI * 2;
-      const rugae = 1 + 0.03 * Math.sin(angle * 7 + u * 16);
+      const angle = (j / ST_RADIAL) * Math.PI * 2;
+      const rugae = 1 + 0.022 * Math.sin(angle * 7 + u * 18) + 0.01 * Math.cos(angle * 11 - u * 10);
       stTmp.multiplyScalar(rad * rugae);
-      stTmp.z *= 0.86;
+      // Organic anteroposterior flattening + superior fundus dome lift
+      stTmp.z *= 0.85;
+      if (stTmp.y > 0) {
+        stTmp.y += fundusFlare * (stTmp.y / Math.max(rad, 1)) * 12.5;
+      }
+      if (stTmp.x > 0) {
+        stTmp.x += fundusFlare * (stTmp.x / Math.max(rad, 1)) * 5.5;
+      }
       stPos.setXYZ(idx, stCenter.x + stTmp.x, stCenter.y + stTmp.y, stCenter.z + stTmp.z);
     }
   }
   stomachBodyGeo.computeVertexNormals();
+  smoothTubeSeamNormals(stomachBodyGeo, ST_TUBULAR, ST_RADIAL);
   stomachBodyGeo.computeBoundingBox();
+  stomachBodyGeo.computeBoundingSphere();
+
   const stomachBodyMesh = new THREE.Mesh(stomachBodyGeo, stomachMat);
   stomachBodyMesh.renderOrder = 3;
   stomachGroup.add(stomachBodyMesh);
 
-  const fundusDomeGeo = trackGeo(
-    createSculptedOrganGeometry(29, 25, 24, (ux, uy, uz, v) => {
-      if (uy > 0) v.x += uy * 4;
-      v.z *= 0.94 + 0.06 * Math.cos(ux * 3);
-    }),
-  );
-  const fundusDome = new THREE.Mesh(fundusDomeGeo, stomachMat);
-  fundusDome.position.set(102, 134, 94);
-  fundusDome.renderOrder = 3;
-  stomachGroup.add(fundusDome);
-
   // Per-segment vertex-colored Cardia–Fundus Target Ablation Band (64 tubular segments)
-  const BAND_TUBULAR_SEGS = 64;
-  const BAND_RADIAL_SEGS = 10;
+  const BAND_TUBULAR_SEGS = 96;
+  const BAND_RADIAL_SEGS = 14;
   const ablationBandGeo = trackGeo(
-    new THREE.TubeGeometry(ABLATION_BAND_CURVE, BAND_TUBULAR_SEGS, 1.55, BAND_RADIAL_SEGS, true),
+    new THREE.TubeGeometry(ABLATION_BAND_CURVE, BAND_TUBULAR_SEGS, 1.45, BAND_RADIAL_SEGS, true),
   );
   const bandVertCount = ablationBandGeo.attributes.position.count;
   const bandColors = new Float32Array(bandVertCount * 3);
@@ -168,7 +205,7 @@ export function buildProceduralUpperAbdomen(
     new THREE.MeshBasicMaterial({
       vertexColors: true,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.9,
       clippingPlanes,
     }),
   );
@@ -213,20 +250,17 @@ export function buildProceduralUpperAbdomen(
   // 2. ABDOMINAL ESOPHAGUS
   // ---------------------------------------------------------------------------
   const esophGroup = makeGroup('esophagus');
+  const esophSpec = ORGAN_BIO_SPECS.esophagus;
   const esophMat = materials.createOrganMaterial({
-    color: '#C97C7E',
-    accent: '#91484B',
-    seed: 22,
-    roughness: 0.5,
-    clearcoat: 0.3,
+    organId: 'esophagus',
     opacity: 0.78,
-    doubleSide: true,
-    veinDensity: 0.35,
+    doubleSide: false,
   });
   attachThermalHeatmapToMaterial(esophMat, heatmapUniforms, {
     isTargetNerve: false,
     applyHeatmap: true,
-    solidCutHex: '#A65F62',
+    solidCutHex: esophSpec.solidCutHex,
+    bioSpec: esophSpec,
   });
   const esophCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(54, 212, 70),
@@ -234,33 +268,32 @@ export function buildProceduralUpperAbdomen(
     new THREE.Vector3(64, 166, 83),
     new THREE.Vector3(73, 151, 89),
   ]);
-  const esophGeo = trackGeo(new THREE.TubeGeometry(esophCurve, 36, 9.2, 20, false));
+  const esophGeo = trackGeo(new THREE.TubeGeometry(esophCurve, 52, 9.2, 28, false));
+  smoothTubeSeamNormals(esophGeo, 52, 28);
   esophGeo.computeBoundingBox();
   const esophMesh = new THREE.Mesh(esophGeo, esophMat);
   esophMesh.castShadow = true;
+  esophMesh.receiveShadow = true;
   esophGroup.add(esophMesh);
 
   // ---------------------------------------------------------------------------
-  // 3. LEFT HEMIDIAPHRAGM
+  // 3. LEFT HEMIDIAPHRAGM (Open curved muscular dome)
   // ---------------------------------------------------------------------------
   const diaphragmGroup = makeGroup('diaphragm');
+  const diaSpec = ORGAN_BIO_SPECS.diaphragm;
   const diaphragmMat = materials.createOrganMaterial({
-    color: '#B4535E',
-    accent: '#7A2D36',
-    seed: 33,
-    roughness: 0.55,
-    clearcoat: 0.2,
+    organId: 'diaphragm',
     opacity: 0.44,
     doubleSide: true,
-    veinDensity: 0.7,
   });
   attachThermalHeatmapToMaterial(diaphragmMat, heatmapUniforms, {
     isTargetNerve: false,
     applyHeatmap: true,
-    solidCutHex: '#943F49',
+    solidCutHex: diaSpec.solidCutHex,
+    bioSpec: diaSpec,
   });
 
-  const diaGeo = trackGeo(new THREE.PlaneGeometry(255, 195, 48, 36));
+  const diaGeo = trackGeo(new THREE.PlaneGeometry(255, 195, 72, 54));
   diaGeo.rotateX(-Math.PI / 2);
   const dPos = diaGeo.attributes.position;
   for (let i = 0; i < dPos.count; i++) {
@@ -280,26 +313,24 @@ export function buildProceduralUpperAbdomen(
   diaGeo.computeVertexNormals();
   diaGeo.computeBoundingBox();
   const diaphragmMesh = new THREE.Mesh(diaGeo, diaphragmMat);
+  diaphragmMesh.userData.isOpenSheet = true;
   diaphragmMesh.renderOrder = 2;
   diaphragmGroup.add(diaphragmMesh);
 
   // ---------------------------------------------------------------------------
-  // 4. SPLEEN (with Displaced Spleen cohort shift)
+  // 4. SPLEEN (Fallback procedural mesh)
   // ---------------------------------------------------------------------------
   const spleenGroup = makeGroup('spleen');
+  const spleenSpec = ORGAN_BIO_SPECS.spleen;
   const spleenMat = materials.createOrganMaterial({
-    color: '#7E3B6B',
-    accent: '#4C1D42',
-    seed: 44,
-    roughness: 0.34,
-    clearcoat: 0.52,
-    doubleSide: true,
-    veinDensity: 0.45,
+    organId: 'spleen',
+    doubleSide: false,
   });
   attachThermalHeatmapToMaterial(spleenMat, heatmapUniforms, {
     isTargetNerve: false,
     applyHeatmap: true,
-    solidCutHex: '#632954',
+    solidCutHex: spleenSpec.solidCutHex,
+    bioSpec: spleenSpec,
   });
   const spleenGeo = trackGeo(
     createSculptedOrganGeometry(24, 38, 24.5, (ux, uy, uz, v) => {
@@ -322,26 +353,23 @@ export function buildProceduralUpperAbdomen(
     new THREE.Vector3(142, 108, 62),
     new THREE.Vector3(154, 114, 56),
   ]);
-  const hilumGeo = trackGeo(new THREE.TubeGeometry(hilumCurve, 12, 4.2, 10, false));
+  const hilumGeo = trackGeo(new THREE.TubeGeometry(hilumCurve, 18, 4.2, 14, false));
   spleenGroup.add(new THREE.Mesh(hilumGeo, spleenMat));
 
   // ---------------------------------------------------------------------------
-  // 5. PANCREAS
+  // 5. PANCREAS (Fallback procedural mesh)
   // ---------------------------------------------------------------------------
   const pancreasGroup = makeGroup('pancreas');
+  const pancSpec = ORGAN_BIO_SPECS.pancreas;
   const pancreasMat = materials.createOrganMaterial({
-    color: '#D9A45B',
-    accent: '#A97230',
-    seed: 55,
-    roughness: 0.62,
-    clearcoat: 0.14,
-    doubleSide: true,
-    veinDensity: 0.9,
+    organId: 'pancreas',
+    doubleSide: false,
   });
   attachThermalHeatmapToMaterial(pancreasMat, heatmapUniforms, {
     isTargetNerve: false,
     applyHeatmap: true,
-    solidCutHex: '#B68542',
+    solidCutHex: pancSpec.solidCutHex,
+    bioSpec: pancSpec,
   });
   const pancCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(24, 52, 92),
@@ -350,25 +378,29 @@ export function buildProceduralUpperAbdomen(
     new THREE.Vector3(116, 98, 74),
     new THREE.Vector3(144, 108, 62),
   ]);
-  const pancGeo = trackGeo(new THREE.TubeGeometry(pancCurve, 44, 1, 18, false));
+  const PANC_TUBULAR = 64;
+  const PANC_RADIAL = 28;
+  const pancGeo = trackGeo(new THREE.TubeGeometry(pancCurve, PANC_TUBULAR, 1, PANC_RADIAL, false));
   const pPos = pancGeo.attributes.position;
   const pCenter = new THREE.Vector3();
   const pTmp = new THREE.Vector3();
-  for (let i = 0; i <= 44; i++) {
-    const u = i / 44;
+  for (let i = 0; i <= PANC_TUBULAR; i++) {
+    const u = i / PANC_TUBULAR;
     pancCurve.getPointAt(u, pCenter);
     const rad = u < 0.25 ? 19 - u * 16 : 15 - (u - 0.25) * 9.5;
-    for (let j = 0; j < 19; j++) {
-      const idx = i * 19 + j;
+    for (let j = 0; j <= PANC_RADIAL; j++) {
+      const idx = i * (PANC_RADIAL + 1) + j;
       if (idx >= pPos.count) continue;
       pTmp.fromBufferAttribute(pPos, idx).sub(pCenter);
-      const lobule = 1 + 0.12 * Math.sin(u * 42) * Math.cos(j * 1.4);
+      const angle = (j / PANC_RADIAL) * Math.PI * 2;
+      const lobule = 1 + 0.1 * Math.sin(u * 44) * Math.cos(angle * 4);
       pTmp.multiplyScalar(rad * lobule);
       pTmp.z *= 0.72;
       pPos.setXYZ(idx, pCenter.x + pTmp.x, pCenter.y + pTmp.y, pCenter.z + pTmp.z);
     }
   }
   pancGeo.computeVertexNormals();
+  smoothTubeSeamNormals(pancGeo, PANC_TUBULAR, PANC_RADIAL);
   pancGeo.computeBoundingBox();
   const pancreasMesh = new THREE.Mesh(pancGeo, pancreasMat);
   pancreasMesh.castShadow = true;
@@ -376,22 +408,19 @@ export function buildProceduralUpperAbdomen(
   pancreasGroup.add(pancreasMesh);
 
   // ---------------------------------------------------------------------------
-  // 6. LEFT KIDNEY
+  // 6. LEFT KIDNEY (Fallback procedural mesh)
   // ---------------------------------------------------------------------------
   const kidneyLGroup = makeGroup('kidney_l');
+  const kidneySpec = ORGAN_BIO_SPECS.kidney_l;
   const kidneyMat = materials.createOrganMaterial({
-    color: '#9E4B45',
-    accent: '#632824',
-    seed: 66,
-    roughness: 0.38,
-    clearcoat: 0.45,
-    doubleSide: true,
-    veinDensity: 0.4,
+    organId: 'kidney_l',
+    doubleSide: false,
   });
   attachThermalHeatmapToMaterial(kidneyMat, heatmapUniforms, {
     isTargetNerve: false,
     applyHeatmap: true,
-    solidCutHex: '#803833',
+    solidCutHex: kidneySpec.solidCutHex,
+    bioSpec: kidneySpec,
   });
   const kidneyLGeo = trackGeo(
     createSculptedOrganGeometry(31, 49, 25, (ux, uy, uz, v) => {
@@ -416,40 +445,36 @@ export function buildProceduralUpperAbdomen(
     }),
   );
   const adrenalMat = materials.createOrganMaterial({
-    color: '#C79B52',
-    accent: '#8E6728',
-    seed: 67,
-    roughness: 0.55,
-    clearcoat: 0.2,
-    doubleSide: true,
+    spec: ADRENAL_BIO_SPEC,
+    doubleSide: false,
   });
   attachThermalHeatmapToMaterial(adrenalMat, heatmapUniforms, {
     isTargetNerve: false,
     applyHeatmap: true,
-    solidCutHex: '#A67F3C',
+    solidCutHex: ADRENAL_BIO_SPEC.solidCutHex,
+    bioSpec: ADRENAL_BIO_SPEC,
   });
   const adrenalL = new THREE.Mesh(adrenalGeo, adrenalMat);
   adrenalL.position.set(126, 118, 24);
+  adrenalL.castShadow = true;
+  adrenalL.receiveShadow = true;
   kidneyLGroup.add(adrenalL);
 
   // ---------------------------------------------------------------------------
-  // 7. LIVER — RIGHT LOBE + DYNAMIC VARIABLE LEFT LOBE
+  // 7. LIVER — RIGHT LOBE + DYNAMIC VARIABLE LEFT LOBE (Fallback)
   // ---------------------------------------------------------------------------
   const liverGroup = makeGroup('liver');
+  const liverSpec = ORGAN_BIO_SPECS.liver;
   const liverMat = materials.createOrganMaterial({
-    color: '#8C3330',
-    accent: '#591B1A',
-    seed: 77,
-    roughness: 0.3,
-    clearcoat: 0.58,
+    organId: 'liver',
     opacity: 0.78,
-    doubleSide: true,
-    veinDensity: 0.35,
+    doubleSide: false,
   });
   attachThermalHeatmapToMaterial(liverMat, heatmapUniforms, {
     isTargetNerve: false,
     applyHeatmap: true,
-    solidCutHex: '#732624',
+    solidCutHex: liverSpec.solidCutHex,
+    bioSpec: liverSpec,
   });
 
   const rightLiverGeo = trackGeo(
@@ -499,36 +524,34 @@ export function buildProceduralUpperAbdomen(
   setLiverEnlargement(0);
 
   // ---------------------------------------------------------------------------
-  // 8. TARGET & OFF-TARGET NERVES (with Localized Thermal Heatmap Shader!)
+  // 8. TARGET & OFF-TARGET NERVES (with Wet Fascicular & Thermal Heatmap Shader)
   // ---------------------------------------------------------------------------
   const buildNerveGroup = (
     id: OrganId,
-    colorHex: string,
     emissiveHex: string,
     trunks: THREE.Vector3[][],
     radius: number,
     isTargetNerve: boolean,
   ) => {
     const g = makeGroup(id);
+    const spec = ORGAN_BIO_SPECS[id];
     const mat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: colorHex,
-        emissive: emissiveHex,
-        emissiveIntensity: 0.34,
-        roughness: 0.35,
-        metalness: 0.05,
+      createWetBiologicalMaterial(spec, {
         clippingPlanes,
+        emissiveHex,
+        emissiveIntensity: 0.32,
       }),
     );
     attachThermalHeatmapToMaterial(mat, heatmapUniforms, {
       isTargetNerve,
       applyHeatmap: true,
-      solidCutHex: colorHex,
+      solidCutHex: spec.solidCutHex,
+      bioSpec: spec,
     });
     trunks.forEach((pts, idx) => {
       const curve = new THREE.CatmullRomCurve3(pts);
       const r = idx === 0 ? radius : radius * 0.72;
-      const geo = trackGeo(new THREE.TubeGeometry(curve, 36, r, 10, false));
+      const geo = trackGeo(new THREE.TubeGeometry(curve, 52, r, 14, false));
       geo.computeBoundingBox();
       const mesh = new THREE.Mesh(geo, mat);
       mesh.renderOrder = 5;
@@ -539,7 +562,6 @@ export function buildProceduralUpperAbdomen(
 
   buildNerveGroup(
     'vagus_anterior',
-    '#FACC15',
     '#854D0E',
     [
       [
@@ -568,7 +590,6 @@ export function buildProceduralUpperAbdomen(
 
   buildNerveGroup(
     'vagus_posterior',
-    '#EAB308',
     '#713F12',
     [
       [
@@ -592,7 +613,6 @@ export function buildProceduralUpperAbdomen(
 
   buildNerveGroup(
     'phrenic_l',
-    '#FB7185',
     '#881337',
     [
       [
@@ -618,7 +638,6 @@ export function buildProceduralUpperAbdomen(
 
   const celiacGroup = buildNerveGroup(
     'celiac_plexus',
-    '#F97316',
     '#7C2D12',
     [
       [
@@ -639,20 +658,20 @@ export function buildProceduralUpperAbdomen(
     1.3,
     false,
   );
-  const ganglionGeo = trackGeo(new THREE.SphereGeometry(4.2, 14, 12));
+  const ganglionGeo = trackGeo(new THREE.SphereGeometry(4.2, 20, 16));
+  const celiacSpec = ORGAN_BIO_SPECS.celiac_plexus;
   const ganglionMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: '#F97316',
-      emissive: '#9A3412',
-      emissiveIntensity: 0.42,
-      roughness: 0.4,
+    createWetBiologicalMaterial(celiacSpec, {
       clippingPlanes,
+      emissiveHex: '#9A3412',
+      emissiveIntensity: 0.36,
     }),
   );
   attachThermalHeatmapToMaterial(ganglionMat, heatmapUniforms, {
     isTargetNerve: false,
     applyHeatmap: true,
     solidCutHex: '#C25912',
+    bioSpec: celiacSpec,
   });
   const gangL = new THREE.Mesh(ganglionGeo, ganglionMat);
   gangL.position.set(66, 102, 58);
@@ -661,36 +680,33 @@ export function buildProceduralUpperAbdomen(
   celiacGroup.add(gangL, gangR);
 
   // ---------------------------------------------------------------------------
-  // 9. REFERENCE ORIENTATION STRUCTURES
+  // 9. REFERENCE ORIENTATION STRUCTURES (Fallback procedural meshes)
   // ---------------------------------------------------------------------------
   const vesselsGroup = makeGroup('vessels');
+  const arterySpec = ORGAN_BIO_SPECS.vessels;
   const arteryMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
-      color: '#B91C1C',
-      roughness: 0.36,
-      clearcoat: 0.4,
-      side: THREE.DoubleSide,
+    createWetBiologicalMaterial(arterySpec, {
       clippingPlanes,
+      doubleSide: false,
     }),
   );
   attachThermalHeatmapToMaterial(arteryMat, heatmapUniforms, {
     isTargetNerve: false,
     applyHeatmap: true,
-    solidCutHex: '#991B1B',
+    solidCutHex: arterySpec.solidCutHex,
+    bioSpec: arterySpec,
   });
   const veinMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
-      color: '#2563EB',
-      roughness: 0.4,
-      clearcoat: 0.35,
-      side: THREE.DoubleSide,
+    createWetBiologicalMaterial(VEIN_VESSEL_BIO_SPEC, {
       clippingPlanes,
+      doubleSide: false,
     }),
   );
   attachThermalHeatmapToMaterial(veinMat, heatmapUniforms, {
     isTargetNerve: false,
     applyHeatmap: true,
-    solidCutHex: '#1D4ED8',
+    solidCutHex: VEIN_VESSEL_BIO_SPEC.solidCutHex,
+    bioSpec: VEIN_VESSEL_BIO_SPEC,
   });
 
   const aortaCurve = new THREE.CatmullRomCurve3([
@@ -699,7 +715,7 @@ export function buildProceduralUpperAbdomen(
     new THREE.Vector3(58, 102, 46),
     new THREE.Vector3(56, 40, 48),
   ]);
-  vesselsGroup.add(new THREE.Mesh(trackGeo(new THREE.TubeGeometry(aortaCurve, 32, 9.5, 16, false)), arteryMat));
+  vesselsGroup.add(new THREE.Mesh(trackGeo(new THREE.TubeGeometry(aortaCurve, 44, 9.5, 22, false)), arteryMat));
 
   const splenicArtCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(58, 104, 52),
@@ -708,14 +724,14 @@ export function buildProceduralUpperAbdomen(
     new THREE.Vector3(128, 114, 64),
     new THREE.Vector3(150, 116, 56),
   ]);
-  vesselsGroup.add(new THREE.Mesh(trackGeo(new THREE.TubeGeometry(splenicArtCurve, 28, 3.6, 10, false)), arteryMat));
+  vesselsGroup.add(new THREE.Mesh(trackGeo(new THREE.TubeGeometry(splenicArtCurve, 36, 3.6, 14, false)), arteryMat));
 
   const leftGastricCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(58, 104, 54),
     new THREE.Vector3(68, 126, 74),
     new THREE.Vector3(75, 144, 86),
   ]);
-  vesselsGroup.add(new THREE.Mesh(trackGeo(new THREE.TubeGeometry(leftGastricCurve, 18, 2.5, 8, false)), arteryMat));
+  vesselsGroup.add(new THREE.Mesh(trackGeo(new THREE.TubeGeometry(leftGastricCurve, 24, 2.5, 12, false)), arteryMat));
 
   const ivcCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(32, 200, 48),
@@ -723,7 +739,7 @@ export function buildProceduralUpperAbdomen(
     new THREE.Vector3(34, 90, 48),
     new THREE.Vector3(34, 38, 48),
   ]);
-  vesselsGroup.add(new THREE.Mesh(trackGeo(new THREE.TubeGeometry(ivcCurve, 28, 10.5, 16, false)), veinMat));
+  vesselsGroup.add(new THREE.Mesh(trackGeo(new THREE.TubeGeometry(ivcCurve, 40, 10.5, 22, false)), veinMat));
 
   const portalCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(148, 112, 54),
@@ -731,21 +747,19 @@ export function buildProceduralUpperAbdomen(
     new THREE.Vector3(54, 90, 74),
     new THREE.Vector3(24, 112, 86),
   ]);
-  vesselsGroup.add(new THREE.Mesh(trackGeo(new THREE.TubeGeometry(portalCurve, 26, 4.4, 10, false)), veinMat));
+  vesselsGroup.add(new THREE.Mesh(trackGeo(new THREE.TubeGeometry(portalCurve, 36, 4.4, 14, false)), veinMat));
 
   const gbGroup = makeGroup('gallbladder');
+  const gbSpec = ORGAN_BIO_SPECS.gallbladder;
   const gbMat = materials.createOrganMaterial({
-    color: '#4E7D4E',
-    accent: '#2D5231',
-    seed: 88,
-    roughness: 0.35,
-    clearcoat: 0.5,
-    doubleSide: true,
+    organId: 'gallbladder',
+    doubleSide: false,
   });
   attachThermalHeatmapToMaterial(gbMat, heatmapUniforms, {
     isTargetNerve: false,
     applyHeatmap: false,
-    solidCutHex: '#3B633B',
+    solidCutHex: gbSpec.solidCutHex,
+    bioSpec: gbSpec,
   });
   const gbGeo = trackGeo(
     createSculptedOrganGeometry(12, 22, 12, (ux, uy, uz, v) => {
@@ -757,6 +771,8 @@ export function buildProceduralUpperAbdomen(
   const gbMesh = new THREE.Mesh(gbGeo, gbMat);
   gbMesh.position.set(-14, 72, 116);
   gbMesh.rotation.set(0.35, 0, -0.45);
+  gbMesh.castShadow = true;
+  gbMesh.receiveShadow = true;
   gbGroup.add(gbMesh);
 
   const kidneyRGroup = makeGroup('kidney_r');
@@ -768,22 +784,22 @@ export function buildProceduralUpperAbdomen(
   );
   const kidneyRMesh = new THREE.Mesh(kidneyRGeo, kidneyMat);
   kidneyRMesh.position.set(-8, 58, 12);
+  kidneyRMesh.castShadow = true;
+  kidneyRMesh.receiveShadow = true;
   kidneyRGroup.add(kidneyRMesh);
 
   const heartGroup = makeGroup('heart');
+  const heartSpec = ORGAN_BIO_SPECS.heart;
   const heartMat = materials.createOrganMaterial({
-    color: '#9F3642',
-    accent: '#6E1E28',
-    seed: 99,
-    roughness: 0.36,
-    clearcoat: 0.45,
+    organId: 'heart',
     opacity: 0.35,
-    doubleSide: true,
+    doubleSide: false,
   });
   attachThermalHeatmapToMaterial(heartMat, heatmapUniforms, {
     isTargetNerve: false,
     applyHeatmap: false,
-    solidCutHex: '#7A2430',
+    solidCutHex: heartSpec.solidCutHex,
+    bioSpec: heartSpec,
   });
   const heartGeo = trackGeo(
     createSculptedOrganGeometry(48, 56, 44, (ux, uy, uz, v) => {

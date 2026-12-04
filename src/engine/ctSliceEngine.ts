@@ -101,8 +101,8 @@ export function computeCtSliceFrame(params: {
 
           const index = geo.index;
           const triCount = index ? Math.floor(index.count / 3) : Math.floor(pos.count / 3);
-          // Cap triangle stride smoothly on ultra-dense meshes (> 12k tris) to stay < 2 ms
-          const stride = triCount > 12000 ? Math.ceil(triCount / 8000) : 1;
+          // Cap triangle stride only on ultra-dense meshes (> 30k tris) to keep CT contours gap-free
+          const stride = triCount > 30000 ? Math.ceil(triCount / 16000) : 1;
           const matWorld = mesh.matrixWorld;
 
           for (let t = 0; t < triCount; t += stride) {

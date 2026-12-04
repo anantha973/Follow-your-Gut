@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type {
   AnatomyModelEntry,
   CameraPreset,
@@ -32,6 +31,10 @@ import { createProceduralMaterialFactory } from '../scene/proceduralMaterials';
 import { buildProceduralUpperAbdomen, type ProceduralAnatomyHandles } from '../scene/anatomyBuilder';
 import { buildBlizzardCryocatheter, type CryoCatheterHandles } from '../scene/catheterBuilder';
 import { createThermalHeatmapUniforms } from '../scene/thermalHeatmapShader';
+import {
+  createAtelierStagePlinth,
+  createAtelierStudioEnvironment,
+} from '../scene/studioStage';
 import {
   fetchDefaultAbdomenGlb,
   loadAndNormalizeAbdomenGlb,
@@ -332,15 +335,13 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
 
-    // 2. Scene, Fog & Studio RoomEnvironment PBR
+    // 2. Scene, Fog & Custom Atelier Studio PMREM Environment
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#070B12');
-    scene.fog = new THREE.FogExp2('#070B12', 0.00085);
+    scene.background = new THREE.Color('#0B0F17');
+    scene.fog = new THREE.FogExp2('#0B0F17', 0.00072);
 
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const envTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
+    const envTarget = createAtelierStudioEnvironment(renderer);
     scene.environment = envTarget.texture;
-    pmremGenerator.dispose();
 
     // 3. Camera & OrbitControls
     const camera = new THREE.PerspectiveCamera(42, width / height, 2, 2200);
@@ -357,52 +358,41 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     controls.rotateSpeed = 0.78;
     controls.update();
 
-    // 4. 3-Point Surgical Studio Lighting
-    const hemiLight = new THREE.HemisphereLight('#B8D4F5', '#1B2536', 0.85);
+    // 4. 4-Point Surgical Atelier Studio Lighting
+    const hemiLight = new THREE.HemisphereLight('#C8E0FF', '#141D2E', 0.68);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight('#FFF3E6', 1.65);
-    keyLight.position.set(170, 290, 280);
+    const keyLight = new THREE.DirectionalLight('#FFF5EB', 1.85);
+    keyLight.position.set(165, 295, 275);
     if (!isSoftwareGl) {
       keyLight.castShadow = true;
-      keyLight.shadow.mapSize.set(1024, 1024);
+      keyLight.shadow.mapSize.set(2048, 2048);
       keyLight.shadow.camera.near = 60;
       keyLight.shadow.camera.far = 680;
       keyLight.shadow.camera.left = -220;
       keyLight.shadow.camera.right = 220;
       keyLight.shadow.camera.top = 220;
       keyLight.shadow.camera.bottom = -220;
-      keyLight.shadow.bias = -0.0005;
-      keyLight.shadow.normalBias = 0.04;
+      keyLight.shadow.bias = -0.0004;
+      keyLight.shadow.normalBias = 0.05;
     }
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight('#7DD3FC', 0.95);
-    rimLight.position.set(-140, 170, -180);
+    const rimLight = new THREE.DirectionalLight('#7DD3FC', 1.22);
+    rimLight.position.set(-145, 175, -185);
     scene.add(rimLight);
 
-    const underFill = new THREE.DirectionalLight('#94A3B8', 0.42);
-    underFill.position.set(80, -120, 120);
+    const warmKicker = new THREE.DirectionalLight('#FDA4AF', 0.56);
+    warmKicker.position.set(210, 120, -160);
+    scene.add(warmKicker);
+
+    const underFill = new THREE.DirectionalLight('#94A3B8', 0.38);
+    underFill.position.set(80, -130, 125);
     scene.add(underFill);
 
-    // Subtle spatial calibration floor grids (light & dark pairs swapped seamlessly by syncTheme)
-    const createGrid = (c1: number, c2: number, opacity: number) => {
-      const g = new THREE.GridHelper(360, 18, c1, c2);
-      g.position.set(70, 2, 75);
-      const mats = Array.isArray(g.material) ? g.material : [g.material];
-      mats.forEach((m) => {
-        m.transparent = true;
-        m.opacity = opacity;
-        m.polygonOffset = true;
-        m.polygonOffsetFactor = 1;
-        m.polygonOffsetUnits = 1;
-      });
-      return g;
-    };
-    const lightGridHelper = createGrid(0xcbd5e1, 0xdce3ec, 0.55);
-    const darkGridHelper = createGrid(0x1e293b, 0x111827, 0.45);
-    scene.add(lightGridHelper);
-    scene.add(darkGridHelper);
+    // Theme-aware Atelier radial specimen plinth + contact shadow receiver
+    const stagePlinth = createAtelierStagePlinth(!isSoftwareGl);
+    scene.add(stagePlinth.group);
 
     // 5. Hardware CT Clipping Plane + Solid 3D Slice Cap Canvas Plane
     const activeClippingPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 9999);
@@ -858,9 +848,24 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       }
     };
 
-    // 10. Collision-Resolved, Theme-Aware Projected 2D Callout Labels
-    const labelNodes = new Map<OrganId, HTMLDivElement>();
+    // 10. Theme-Aware Anatomy Atelier Circular Hotspot Pins & Collision-Resolved Callouts
+    interface HotspotDomEntry {
+      pin: HTMLButtonElement;
+      dot: HTMLSpanElement;
+      pill: HTMLButtonElement;
+      pillDot: HTMLSpanElement;
+      pillText: HTMLSpanElement;
+      line: SVGLineElement;
+    }
+    const labelNodes = new Map<OrganId, HotspotDomEntry>();
     const _projVec = new THREE.Vector3();
+    const _projBalloon = new THREE.Vector3();
+
+    const labelSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    labelSvg.setAttribute('class', 'absolute inset-0 w-full h-full pointer-events-none');
+    if (labelLayerRef.current) {
+      labelLayerRef.current.appendChild(labelSvg);
+    }
 
     const updateProjectedLabels = () => {
       const layer = labelLayerRef.current;
@@ -871,12 +876,18 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         return;
       }
       layer.style.display = 'block';
+      if (labelSvg.parentNode !== layer) {
+        layer.appendChild(labelSvg);
+      }
 
       const w = container.clientWidth || window.innerWidth;
       const h = container.clientHeight || window.innerHeight;
       const ctrls = propsRef.current.organControls;
       const selected = propsRef.current.selectedOrganId;
       const isDark = propsRef.current.theme === 'dark';
+
+      _projBalloon.copy(_balloonCenter).project(camera);
+      const balloonSx = (_projBalloon.x * 0.5 + 0.5) * w;
 
       // Prioritize clinically relevant structures and cap visible labels to prevent clutter
       const scored = latestReadings
@@ -904,16 +915,23 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         )
         .slice(0, 6);
 
-      const projected: Array<{
+      interface PendingCallout {
         r: ProximityReading;
-        x: number;
-        y: number;
-        priority: number;
-      }> = [];
+        sx: number;
+        sy: number;
+        px: number;
+        py: number;
+        pillW: number;
+        pillH: number;
+        labelStr: string;
+      }
 
+      const projected: PendingCallout[] = [];
       const activeIds = new Set<OrganId>();
+      const minY = 18;
+      const maxY = Math.max(minY + 40, h - 84);
 
-      for (const { r, priority } of candidates) {
+      for (const { r } of candidates) {
         _projVec.set(r.closestOrganPt[0], r.closestOrganPt[1], r.closestOrganPt[2]);
         _projVec.project(camera);
         if (_projVec.z < -1 || _projVec.z > 1) continue;
@@ -921,74 +939,144 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         const sx = (_projVec.x * 0.5 + 0.5) * w;
         const sy = (-_projVec.y * 0.5 + 0.5) * h;
 
-        // Keep labels clear of viewport edges and bottom overlay toolbar
-        if (sx < 14 || sx > w - 154 || sy < 16 || sy > h - 84) continue;
+        // Keep pins & labels clear of viewport edges and bottom overlay toolbar
+        if (sx < 14 || sx > w - 14 || sy < 16 || sy > h - 84) continue;
 
-        projected.push({ r, x: Math.round(sx + 10), y: Math.round(sy - 11), priority });
+        const shortName = ctrls[r.id]?.shortLabel ?? r.label;
+        const labelStr = `${shortName} · ${r.distanceMm.toFixed(1)} mm`;
+        const side = sx < balloonSx - 8 ? -1 : 1;
+        const pillW = Math.min(188, Math.max(106, labelStr.length * 6.8 + 26));
+        const pillH = 24;
+        const rawPx = sx + side * (pillW * 0.5 + 22);
+        const px = THREE.MathUtils.clamp(rawPx, 16 + pillW * 0.5, w - 16 - pillW * 0.5);
+        const py = THREE.MathUtils.clamp(sy - 6, minY, maxY);
+
+        projected.push({ r, sx, sy, px, py, pillW, pillH, labelStr });
         activeIds.add(r.id);
       }
 
-      // Lightweight vertical collision avoidance for nearby screen-space callouts
-      projected.sort((a, b) => a.y - b.y);
-      const minGapY = 24;
-      const boxWidthPx = 148;
-      for (let pass = 0; pass < 2; pass++) {
-        for (let i = 1; i < projected.length; i++) {
-          const prev = projected[i - 1];
-          const curr = projected[i];
-          if (Math.abs(curr.x - prev.x) < boxWidthPx && curr.y - prev.y < minGapY) {
-            const overlap = minGapY - (curr.y - prev.y);
-            prev.y = Math.max(14, prev.y - Math.floor(overlap * 0.4));
-            curr.y = Math.min(h - 80, curr.y + Math.ceil(overlap * 0.6));
+      // Collision relaxation for nearby screen-space callout pills
+      projected.sort((a, b) => a.py - b.py);
+      for (let pass = 0; pass < 8; pass++) {
+        for (let i = 0; i < projected.length; i++) {
+          for (let j = i + 1; j < projected.length; j++) {
+            const a = projected[i];
+            const b = projected[j];
+            const minDx = (a.pillW + b.pillW) * 0.5 + 8;
+            const minDy = a.pillH + 6;
+            const dx = Math.abs(b.px - a.px);
+            const dy = b.py - a.py;
+            if (dx < minDx && Math.abs(dy) < minDy) {
+              const push = (minDy - Math.abs(dy)) * 0.52;
+              const dir = dy >= 0 ? 1 : -1;
+              a.py = THREE.MathUtils.clamp(a.py - dir * push, minY, maxY);
+              b.py = THREE.MathUtils.clamp(b.py + dir * push, minY, maxY);
+            }
           }
         }
       }
 
-      // Hide non-active labels
-      labelNodes.forEach((node, id) => {
+      // Hide non-active hotspots
+      labelNodes.forEach((entry, id) => {
         if (!activeIds.has(id)) {
-          node.style.opacity = '0';
+          entry.pin.style.opacity = '0';
+          entry.pin.style.pointerEvents = 'none';
+          entry.pill.style.opacity = '0';
+          entry.pill.style.pointerEvents = 'none';
+          entry.line.setAttribute('opacity', '0');
         }
       });
 
-      // Position and theme-style active labels
+      // Position and theme-style active circular hotspot pins & callout pills
       for (const item of projected) {
-        const { r, x, y } = item;
-        let el = labelNodes.get(r.id);
-        if (!el) {
-          el = document.createElement('div');
-          el.className =
-            'absolute top-0 left-0 pointer-events-none px-2 py-0.5 text-[11px] font-mono tabular-nums whitespace-nowrap border rounded transition-opacity duration-100';
-          layer.appendChild(el);
-          labelNodes.set(r.id, el);
+        const { r, sx, sy, px, py, pillW, pillH, labelStr } = item;
+        let entry = labelNodes.get(r.id);
+        if (!entry) {
+          const pin = document.createElement('button');
+          pin.type = 'button';
+          pin.className =
+            'absolute top-0 left-0 w-3.5 h-3.5 rounded-full flex items-center justify-center border transition-opacity duration-150 cursor-pointer focus:outline-none';
+          const dot = document.createElement('span');
+          dot.className = 'w-1.5 h-1.5 rounded-full';
+          pin.appendChild(dot);
+          pin.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            propsRef.current.onSelectOrgan(r.id);
+          });
+
+          const pill = document.createElement('button');
+          pill.type = 'button';
+          pill.className =
+            'absolute top-0 left-0 flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-mono tabular-nums whitespace-nowrap border rounded-full backdrop-blur-md transition-opacity duration-150 cursor-pointer focus:outline-none';
+          const pillDot = document.createElement('span');
+          pillDot.className = 'w-1.5 h-1.5 rounded-full shrink-0';
+          const pillText = document.createElement('span');
+          pill.append(pillDot, pillText);
+          pill.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            propsRef.current.onSelectOrgan(r.id);
+          });
+
+          const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+          line.setAttribute('stroke-width', '1');
+          line.setAttribute('stroke-dasharray', '2 2');
+
+          layer.appendChild(pin);
+          layer.appendChild(pill);
+          labelSvg.appendChild(line);
+          entry = { pin, dot, pill, pillDot, pillText, line };
+          labelNodes.set(r.id, entry);
         }
 
-        const shortName = ctrls[r.id]?.shortLabel ?? r.label;
         const isSelected = r.id === selected;
 
-        const borderColor = isDark
+        const accentColor = isDark
           ? r.zone === 'danger'
             ? '#F43F5E'
             : r.zone === 'caution'
               ? '#F59E0B'
               : r.zone === 'target_ablated'
                 ? '#38BDF8'
-                : isSelected
+                : r.zone === 'target_cooling'
                   ? '#7DD3FC'
-                  : '#29374D'
+                  : r.category === 'target_nerve'
+                    ? '#FACC15'
+                    : '#94A3B8'
           : r.zone === 'danger'
             ? '#DC2626'
             : r.zone === 'caution'
               ? '#D97706'
               : r.zone === 'target_ablated'
                 ? '#0284C7'
-                : isSelected
+                : r.zone === 'target_cooling'
+                  ? '#0EA5E9'
+                  : r.category === 'target_nerve'
+                    ? '#CA8A04'
+                    : '#64748B';
+
+        const borderColor = isDark
+          ? isSelected
+            ? '#7DD3FC'
+            : r.zone === 'danger'
+              ? 'rgba(244, 63, 94, 0.72)'
+              : r.zone === 'caution'
+                ? 'rgba(245, 158, 11, 0.68)'
+                : r.zone === 'target_ablated'
+                  ? 'rgba(56, 189, 248, 0.72)'
+                  : 'rgba(71, 85, 105, 0.72)'
+          : isSelected
+            ? '#0284C7'
+            : r.zone === 'danger'
+              ? '#DC2626'
+              : r.zone === 'caution'
+                ? '#D97706'
+                : r.zone === 'target_ablated'
                   ? '#0284C7'
                   : '#CBD5E1';
 
         const textColor = isDark
           ? r.zone === 'danger'
-            ? '#FDA4AF'
+            ? '#FECDD3'
             : r.zone === 'caution'
               ? '#FDE68A'
               : r.zone === 'target_ablated'
@@ -1002,27 +1090,44 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
                 ? '#0369A1'
                 : '#0F172A';
 
-        const glyph =
-          r.zone === 'danger'
-            ? '✖ '
-            : r.zone === 'caution'
-              ? '▲ '
-              : r.category === 'target_nerve'
-                ? '◆ '
-                : '';
+        entry.pin.style.backgroundColor = isDark
+          ? 'rgba(11, 15, 23, 0.88)'
+          : 'rgba(255, 255, 255, 0.94)';
+        entry.pin.style.borderColor = accentColor;
+        entry.pin.style.boxShadow = isSelected
+          ? `0 0 10px ${accentColor}`
+          : isDark
+            ? '0 0 6px rgba(15, 23, 42, 0.8)'
+            : '0 1px 4px rgba(15, 23, 42, 0.18)';
+        entry.dot.style.backgroundColor = accentColor;
+        entry.pin.style.transform = `translate3d(${Math.round(sx - 7)}px, ${Math.round(sy - 7)}px, 0) scale(${isSelected ? 1.25 : 1})`;
+        entry.pin.style.opacity = '1';
+        entry.pin.style.pointerEvents = 'auto';
 
-        el.style.backgroundColor = isDark
-          ? 'rgba(17, 23, 35, 0.94)'
-          : 'rgba(255, 255, 255, 0.95)';
-        el.style.boxShadow = isDark
-          ? '0 2px 8px rgba(0, 0, 0, 0.45)'
+        entry.pill.style.backgroundColor = isDark
+          ? isSelected
+            ? 'rgba(17, 23, 35, 0.94)'
+            : 'rgba(11, 15, 23, 0.86)'
+          : 'rgba(255, 255, 255, 0.94)';
+        entry.pill.style.boxShadow = isDark
+          ? '0 2px 8px rgba(0, 0, 0, 0.42)'
           : '0 2px 8px rgba(15, 23, 42, 0.1)';
-        el.style.borderColor = borderColor;
-        el.style.color = textColor;
-        el.style.fontWeight = isSelected || r.zone === 'danger' ? '600' : '500';
-        el.textContent = `${glyph}${shortName} · ${r.distanceMm.toFixed(1)} mm`;
-        el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
-        el.style.opacity = '1';
+        entry.pill.style.borderColor = borderColor;
+        entry.pill.style.color = textColor;
+        entry.pill.style.fontWeight = isSelected || r.zone === 'danger' ? '600' : '500';
+        entry.pillDot.style.backgroundColor = accentColor;
+        entry.pillText.textContent = labelStr;
+        entry.pill.style.transform = `translate3d(${Math.round(px - pillW * 0.5)}px, ${Math.round(py - pillH * 0.5)}px, 0)`;
+        entry.pill.style.opacity = '1';
+        entry.pill.style.pointerEvents = 'auto';
+
+        const edgeX = px > sx ? px - pillW * 0.5 : px + pillW * 0.5;
+        entry.line.setAttribute('x1', sx.toFixed(1));
+        entry.line.setAttribute('y1', sy.toFixed(1));
+        entry.line.setAttribute('x2', edgeX.toFixed(1));
+        entry.line.setAttribute('y2', py.toFixed(1));
+        entry.line.setAttribute('stroke', borderColor);
+        entry.line.setAttribute('opacity', '0.8');
       }
     };
 
@@ -1206,35 +1311,38 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       const isDark = mode === 'dark';
       const bgHex = isDark ? '#0B0F17' : '#EBF0F6';
       scene.background = new THREE.Color(bgHex);
-      scene.fog = new THREE.FogExp2(bgHex, isDark ? 0.00085 : 0.0005);
-      renderer.toneMappingExposure = isDark ? 1.08 : 1.02;
+      scene.fog = new THREE.FogExp2(bgHex, isDark ? 0.00072 : 0.00045);
+      renderer.toneMappingExposure = isDark ? 1.12 : 1.04;
 
       if (isDark) {
-        hemiLight.color.set('#B8D4F5');
-        hemiLight.groundColor.set('#1B2536');
-        hemiLight.intensity = 0.85;
-        keyLight.color.set('#FFF3E6');
-        keyLight.intensity = 1.65;
+        hemiLight.color.set('#C8E0FF');
+        hemiLight.groundColor.set('#141D2E');
+        hemiLight.intensity = 0.68;
+        keyLight.color.set('#FFF5EB');
+        keyLight.intensity = 1.85;
         rimLight.color.set('#7DD3FC');
-        rimLight.intensity = 0.95;
+        rimLight.intensity = 1.22;
+        warmKicker.color.set('#FDA4AF');
+        warmKicker.intensity = 0.56;
         underFill.color.set('#94A3B8');
-        underFill.intensity = 0.42;
+        underFill.intensity = 0.38;
         sliceFrameMat.color.set('#38BDF8');
       } else {
         hemiLight.color.set('#F8FAFC');
         hemiLight.groundColor.set('#CBD5E1');
-        hemiLight.intensity = 1.08;
+        hemiLight.intensity = 0.96;
         keyLight.color.set('#FFF7ED');
-        keyLight.intensity = 1.45;
+        keyLight.intensity = 1.58;
         rimLight.color.set('#93C5FD');
-        rimLight.intensity = 0.6;
+        rimLight.intensity = 0.72;
+        warmKicker.color.set('#FBCFE8');
+        warmKicker.intensity = 0.32;
         underFill.color.set('#E2E8F0');
-        underFill.intensity = 0.45;
+        underFill.intensity = 0.44;
         sliceFrameMat.color.set('#0284C7');
       }
 
-      lightGridHelper.visible = !isDark;
-      darkGridHelper.visible = isDark;
+      stagePlinth.setTheme(isDark);
       updateProjectedLabels();
       requestRender();
     };
@@ -1264,12 +1372,46 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       requestRender();
     };
 
+    const applyOrganMaterialState = (
+      rootObj: THREE.Object3D,
+      opacity: number,
+      sliceActive: boolean,
+    ) => {
+      rootObj.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const mesh = obj as THREE.Mesh;
+          const isOpenSheet = Boolean(mesh.userData.isOpenSheet);
+          const targetSide = isOpenSheet || sliceActive ? THREE.DoubleSide : THREE.FrontSide;
+          const mats = Array.isArray(mesh.material)
+            ? (mesh.material as THREE.MeshStandardMaterial[])
+            : [mesh.material as THREE.MeshStandardMaterial];
+          mats.forEach((m) => {
+            if (!m) return;
+            const isTransparent = opacity < 0.99;
+            let changed = false;
+            if (m.transparent !== isTransparent) {
+              m.transparent = isTransparent;
+              m.depthWrite = !isTransparent;
+              changed = true;
+            }
+            if ('side' in m && m.side !== targetSide) {
+              m.side = targetSide;
+              changed = true;
+            }
+            if (changed) m.needsUpdate = true;
+            m.opacity = opacity;
+          });
+        }
+      });
+    };
+
     const syncOrgans = (ctrls: Record<OrganId, OrganControlState>) => {
       // Show only the currently active loaded abdomen model
       loadedAbdomenModels.forEach((model, id) => {
         model.root.visible = id === activeModelId;
       });
       const activeLoaded = getActiveLoadedAbdomen();
+      const sliceActive = propsRef.current.sliceAxis !== 'none';
 
       (Object.keys(ctrls) as OrganId[]).forEach((id) => {
         const cfg = ctrls[id];
@@ -1280,68 +1422,23 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         const procGroup = anatomy.organGroups[id];
         if (procGroup) {
           procGroup.visible = cfg.visible && !hasGlbReplacement && !hasCustomStomach;
-          procGroup.traverse((obj) => {
-            if ((obj as THREE.Mesh).isMesh) {
-              const m = (obj as THREE.Mesh).material as THREE.MeshPhysicalMaterial;
-              if (m && 'opacity' in m) {
-                const isTransparent = cfg.opacity < 0.99;
-                if (m.transparent !== isTransparent) {
-                  m.transparent = isTransparent;
-                  m.depthWrite = !isTransparent;
-                  m.needsUpdate = true;
-                }
-                m.opacity = cfg.opacity;
-              }
-            }
-          });
+          applyOrganMaterialState(procGroup, cfg.opacity, sliceActive);
         }
 
         if (glbNodes && id !== 'stomach') {
           glbNodes.forEach((node) => {
             node.visible = cfg.visible;
-            node.traverse((obj) => {
-              if ((obj as THREE.Mesh).isMesh) {
-                const mats = Array.isArray((obj as THREE.Mesh).material)
-                  ? ((obj as THREE.Mesh).material as THREE.MeshStandardMaterial[])
-                  : [(obj as THREE.Mesh).material as THREE.MeshStandardMaterial];
-                mats.forEach((m) => {
-                  if (!m) return;
-                  const isTransparent = cfg.opacity < 0.99;
-                  if (m.transparent !== isTransparent) {
-                    m.transparent = isTransparent;
-                    m.depthWrite = !isTransparent;
-                    m.needsUpdate = true;
-                  }
-                  m.opacity = cfg.opacity;
-                });
-              }
-            });
+            applyOrganMaterialState(node, cfg.opacity, sliceActive);
           });
         }
 
         if (customStomachObj && id === 'stomach') {
           customStomachObj.group.visible = cfg.visible;
-          customStomachObj.group.traverse((obj) => {
-            if ((obj as THREE.Mesh).isMesh) {
-              const mats = Array.isArray((obj as THREE.Mesh).material)
-                ? ((obj as THREE.Mesh).material as THREE.MeshStandardMaterial[])
-                : [(obj as THREE.Mesh).material as THREE.MeshStandardMaterial];
-              mats.forEach((m) => {
-                if (!m) return;
-                const isTransparent = cfg.opacity < 0.99;
-                if (m.transparent !== isTransparent) {
-                  m.transparent = isTransparent;
-                  m.depthWrite = !isTransparent;
-                  m.needsUpdate = true;
-                }
-                m.opacity = cfg.opacity;
-              });
-            }
-          });
+          applyOrganMaterialState(customStomachObj.group, cfg.opacity, sliceActive);
         }
       });
 
-      if (propsRef.current.sliceAxis !== 'none') {
+      if (sliceActive) {
         emitCtSliceFrame();
       }
       requestRender();
@@ -1450,6 +1547,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         heatmapUniforms.uSlicePlaneVec.value.set(-1, 0, 0, posMm);
         emitCtSliceFrame();
       }
+      syncOrgans(propsRef.current.organControls);
       requestRender();
     };
 
@@ -1701,15 +1799,19 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       sliceFillGeo.dispose();
       sliceFillMat.dispose();
       sliceCapTexture.dispose();
-      lightGridHelper.dispose();
-      darkGridHelper.dispose();
+      stagePlinth.dispose();
       envTarget.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }
-      labelNodes.forEach((node) => node.remove());
+      labelNodes.forEach((entry) => {
+        entry.pin.remove();
+        entry.pill.remove();
+        entry.line.remove();
+      });
       labelNodes.clear();
+      labelSvg.remove();
       controllerRef.current = null;
       loaderRef.current = null;
     };

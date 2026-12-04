@@ -4,6 +4,14 @@ import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import type { OrganId } from '../types/clinical';
 import {
+  ADRENAL_BIO_SPEC,
+  createWetBiologicalMaterial,
+  ORGAN_BIO_SPECS,
+  VEIN_VESSEL_BIO_SPEC,
+  type BioTissueSpec,
+} from './biologicalMaterials';
+import { subdivideOrganGeometry } from './meshSubdivision';
+import {
   attachThermalHeatmapToMaterial,
   type ThermalHeatmapUniforms,
 } from './thermalHeatmapShader';
@@ -227,22 +235,107 @@ function normalizeAbdomenSceneGraph(
     if ((obj as THREE.Mesh).isMesh) {
       const mesh = obj as THREE.Mesh;
       mesh.userData.organId = matchedOrgan ?? undefined;
+      mesh.userData.isOpenSheet = false;
+
+      // Subdivide low-poly anatomical organs (< 4,500 tris) via volume-preserving Loop
+      // so silhouettes (Liver, Spleen, Pancreas, Kidneys, Gallbladder) are silky-smooth
+      // while preserving exact millimeter positioning and hepatomegaly vertex morphing.
+      const srcGeo = mesh.geometry;
+      if (srcGeo && !IGNORED_NODE_PATTERNS.some((re) => re.test(obj.name))) {
+        const idxAttr = srcGeo.getIndex();
+        const posAttr = srcGeo.getAttribute('position');
+        const triCount = idxAttr
+          ? Math.floor(idxAttr.count / 3)
+          : posAttr
+            ? Math.floor(posAttr.count / 3)
+            : 0;
+        if (triCount > 0 && triCount <= 2200) {
+          mesh.geometry = subdivideOrganGeometry(srcGeo, 2);
+          srcGeo.dispose();
+        } else if (triCount > 2200 && triCount <= 4500) {
+          mesh.geometry = subdivideOrganGeometry(srcGeo, 1);
+          srcGeo.dispose();
+        }
+      }
+
+      if (matchedOrgan !== 'stomach' && matchedOrgan !== 'heart') {
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+      }
+
+      // Compute world-per-local scale so 3D procedural tissue features stay in mm scale
+      mesh.updateMatrixWorld(true);
+      const wScale = new THREE.Vector3();
+      mesh.getWorldScale(wScale);
+      const coordScale = Math.max(
+        (Math.abs(wScale.x) + Math.abs(wScale.y) + Math.abs(wScale.z)) / 3,
+        0.001,
+      );
+
+      // Select rich wet biological PBR specification per organ / vessel / adrenal
+      let bioSpec: BioTissueSpec | undefined = matchedOrgan
+        ? ORGAN_BIO_SPECS[matchedOrgan]
+        : undefined;
+      if (/^Vein_/i.test(obj.name) || /^Vein_/i.test(obj.parent?.name ?? '')) {
+        bioSpec = VEIN_VESSEL_BIO_SPEC;
+      } else if (
+        /^Suprarenal_/i.test(obj.name) ||
+        /^Suprarenal_/i.test(obj.parent?.name ?? '')
+      ) {
+        bioSpec = ADRENAL_BIO_SPEC;
+      }
+
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      const clonedMats = mats.map((origMat) => {
+      const upgradedMats = mats.map((origMat) => {
         if (!origMat) return origMat;
-        // Clone so each organ's opacity & thermal shader state stay independent
-        const m = origMat.clone();
-        m.clippingPlanes = clippingPlanes;
-        m.clipShadows = true;
-        m.side = THREE.DoubleSide;
-        attachThermalHeatmapToMaterial(m, heatmapUniforms, {
+        const stdOrig = origMat as THREE.MeshStandardMaterial;
+        const origOpacity =
+          typeof stdOrig.opacity === 'number' && stdOrig.transparent ? stdOrig.opacity : 1;
+
+        let nextMat: THREE.MeshPhysicalMaterial;
+        if (bioSpec) {
+          nextMat = createWetBiologicalMaterial(bioSpec, {
+            clippingPlanes,
+            opacity: origOpacity,
+            doubleSide: false,
+          });
+        } else {
+          nextMat = new THREE.MeshPhysicalMaterial({
+            color: stdOrig.color ? stdOrig.color.clone() : new THREE.Color('#9E5A58'),
+            map: stdOrig.map ?? null,
+            normalMap: stdOrig.normalMap ?? null,
+            roughness: 0.34,
+            metalness: 0.02,
+            ior: 1.4,
+            clearcoat: 0.58,
+            clearcoatRoughness: 0.18,
+            sheen: 0.32,
+            sheenRoughness: 0.52,
+            sheenColor: new THREE.Color('#C46864'),
+            envMapIntensity: 1.15,
+            transparent: origOpacity < 0.99,
+            opacity: origOpacity,
+            depthWrite: origOpacity >= 0.99,
+            side: THREE.FrontSide,
+            clippingPlanes,
+            clipShadows: true,
+          });
+        }
+
+        attachThermalHeatmapToMaterial(nextMat, heatmapUniforms, {
           isTargetNerve: false,
           applyHeatmap: matchedOrgan ? HEATMAP_TRACKED_ORGANS.has(matchedOrgan) : false,
-          solidCutHex: (matchedOrgan && ORGAN_SOLID_CUT_HEX[matchedOrgan]) || '#64748B',
+          solidCutHex:
+            bioSpec?.solidCutHex ??
+            ((matchedOrgan && ORGAN_SOLID_CUT_HEX[matchedOrgan]) || '#64748B'),
+          bioSpec,
+          coordScale,
         });
-        return m;
+
+        origMat.dispose();
+        return nextMat;
       });
-      mesh.material = Array.isArray(mesh.material) ? clonedMats : clonedMats[0];
+      mesh.material = Array.isArray(mesh.material) ? upgradedMats : upgradedMats[0];
     }
   });
 
