@@ -4,18 +4,19 @@ import {
   evaluateCryoTempC,
   getReferenceDepthTempC,
 } from '../engine/cryoPhysics';
-import type { ProximityReading } from '../types/clinical';
+import type { ProximityReading, ThemeMode } from '../types/clinical';
 
 interface CryoCurveChartProps {
   freezeTimeSec: number;
   inflationPct: number;
   selectedReading: ProximityReading | null;
+  theme: ThemeMode;
   onScrubTime: (timeSec: number) => void;
 }
 
-const CHART_W = 460;
-const CHART_H = 178;
-const PAD = { left: 42, right: 16, top: 14, bottom: 26 };
+const CHART_W = 300;
+const CHART_H = 166;
+const PAD = { left: 36, right: 12, top: 14, bottom: 24 };
 const PLOT_W = CHART_W - PAD.left - PAD.right;
 const PLOT_H = CHART_H - PAD.top - PAD.bottom;
 
@@ -49,6 +50,7 @@ export const CryoCurveChart: React.FC<CryoCurveChartProps> = ({
   freezeTimeSec,
   inflationPct,
   selectedReading,
+  theme,
   onScrubTime,
 }) => {
   const path2mm = useMemo(() => buildPath(2), []);
@@ -60,6 +62,42 @@ export const CryoCurveChart: React.FC<CryoCurveChartProps> = ({
   const t4Now = evaluateCryoTempC(4, freezeTimeSec, inflationPct);
   const t6Now = evaluateCryoTempC(6, freezeTimeSec, inflationPct);
 
+  const isDark = theme === 'dark';
+
+  const palette = isDark
+    ? {
+        bg: '#0D131D',
+        grid: '#1C2738',
+        gridMajor: '#2A3950',
+        zeroLine: '#64748B',
+        ablateLine: '#0284C7',
+        axisText: '#8E9CB2',
+        zeroText: '#94A3B8',
+        ablateText: '#38BDF8',
+        cursor: '#E2E8F0',
+        dotStroke: '#0D131D',
+        c2: '#38BDF8',
+        c4: '#F43F5E',
+        c6: '#10B981',
+        probe: '#FACC15',
+      }
+    : {
+        bg: '#F8FAFC',
+        grid: '#E2E8F0',
+        gridMajor: '#CBD5E1',
+        zeroLine: '#64748B',
+        ablateLine: '#0284C7',
+        axisText: '#64748B',
+        zeroText: '#475569',
+        ablateText: '#0369A1',
+        cursor: '#0F172A',
+        dotStroke: '#FFFFFF',
+        c2: '#0284C7',
+        c4: '#DC2626',
+        c6: '#059669',
+        probe: '#D97706',
+      };
+
   const handlePointer = (e: React.PointerEvent<SVGSVGElement>) => {
     if (e.buttons !== 1 && e.type !== 'pointerdown') return;
     const rect = e.currentTarget.getBoundingClientRect();
@@ -69,21 +107,17 @@ export const CryoCurveChart: React.FC<CryoCurveChartProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full">
-      <div className="flex items-center justify-between gap-2 mb-1.5 text-xs">
-        <span className="font-medium text-slate-200">
-          Tissue Temperature vs. Freeze Time
-        </span>
-        <div className="flex items-center gap-3 font-mono text-[11px] tabular-nums text-slate-400">
-          <span className="text-sky-400">2 mm: {t2Now.toFixed(1)}°C</span>
-          <span className="text-rose-400">4 mm: {t4Now.toFixed(1)}°C</span>
-          <span className="text-emerald-400">6 mm: {t6Now.toFixed(1)}°C</span>
-        </div>
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
+        <span style={{ color: palette.c2 }}>2 mm: {t2Now.toFixed(1)}°C</span>
+        <span style={{ color: palette.c4 }}>4 mm: {t4Now.toFixed(1)}°C</span>
+        <span style={{ color: palette.c6 }}>6 mm: {t6Now.toFixed(1)}°C</span>
       </div>
 
       <svg
         viewBox={`0 0 ${CHART_W} ${CHART_H}`}
-        className="w-full h-[168px] bg-[#070B12] border border-slate-800 rounded cursor-crosshair select-none"
+        className="w-full h-[156px] rounded-md border border-border cursor-crosshair select-none"
+        style={{ backgroundColor: palette.bg }}
         onPointerDown={handlePointer}
         onPointerMove={handlePointer}
         role="img"
@@ -101,16 +135,23 @@ export const CryoCurveChart: React.FC<CryoCurveChartProps> = ({
                 x2={CHART_W - PAD.right}
                 y1={y}
                 y2={y}
-                stroke={isZero ? '#475569' : isAblate ? '#0369A1' : '#1E293B'}
+                stroke={
+                  isZero
+                    ? palette.zeroLine
+                    : isAblate
+                      ? palette.ablateLine
+                      : palette.grid
+                }
                 strokeDasharray={isZero || isAblate ? '3 3' : undefined}
-                strokeWidth={isZero ? 1.1 : 0.8}
+                strokeWidth={isZero ? 1.1 : 0.75}
               />
               <text
-                x={PAD.left - 6}
+                x={PAD.left - 5}
                 y={y + 3}
                 textAnchor="end"
-                className="fill-slate-500 font-mono"
-                fontSize="9"
+                fill={palette.axisText}
+                className="font-mono"
+                fontSize="8.5"
               >
                 {temp > 0 ? `+${temp}` : temp}°
               </text>
@@ -128,15 +169,16 @@ export const CryoCurveChart: React.FC<CryoCurveChartProps> = ({
                 x2={x}
                 y1={PAD.top}
                 y2={CHART_H - PAD.bottom}
-                stroke={sec === 180 || sec === 360 ? '#273449' : '#131C2B'}
-                strokeWidth={0.8}
+                stroke={sec === 180 || sec === 360 ? palette.gridMajor : palette.grid}
+                strokeWidth={0.75}
               />
               <text
                 x={x}
-                y={CHART_H - 8}
+                y={CHART_H - 7}
                 textAnchor="middle"
-                className="fill-slate-500 font-mono"
-                fontSize="9"
+                fill={palette.axisText}
+                className="font-mono"
+                fontSize="8.5"
               >
                 {sec}s
               </text>
@@ -149,8 +191,9 @@ export const CryoCurveChart: React.FC<CryoCurveChartProps> = ({
           x={CHART_W - PAD.right - 2}
           y={yForTemp(0) - 3}
           textAnchor="end"
-          className="fill-slate-400 font-mono"
-          fontSize="8"
+          fill={palette.zeroText}
+          className="font-mono"
+          fontSize="7.5"
         >
           0°C Iceball
         </text>
@@ -158,34 +201,35 @@ export const CryoCurveChart: React.FC<CryoCurveChartProps> = ({
           x={CHART_W - PAD.right - 2}
           y={yForTemp(-20) - 3}
           textAnchor="end"
-          className="fill-sky-400 font-mono"
-          fontSize="8"
+          fill={palette.ablateText}
+          className="font-mono"
+          fontSize="7.5"
         >
           -20°C Ablation
         </text>
 
         {/* Empirical 2 mm, 4 mm, 6 mm curves */}
-        <path d={path6mm} fill="none" stroke="#10B981" strokeWidth="1.75" />
-        <path d={path4mm} fill="none" stroke="#F43F5E" strokeWidth="1.75" />
-        <path d={path2mm} fill="none" stroke="#38BDF8" strokeWidth="1.85" />
+        <path d={path6mm} fill="none" stroke={palette.c6} strokeWidth="1.65" />
+        <path d={path4mm} fill="none" stroke={palette.c4} strokeWidth="1.65" />
+        <path d={path2mm} fill="none" stroke={palette.c2} strokeWidth="1.75" />
 
-        {/* Empirical PDF milestone anchor squares at 180 s & 360 s */}
+        {/* Empirical milestone anchor squares at 180 s & 360 s */}
         {[
-          { t: 180, v: EMPIRICAL_ANCHORS.d2.t180, color: '#38BDF8' },
-          { t: 360, v: EMPIRICAL_ANCHORS.d2.t360, color: '#38BDF8' },
-          { t: 180, v: EMPIRICAL_ANCHORS.d4.t180, color: '#F43F5E' },
-          { t: 360, v: EMPIRICAL_ANCHORS.d4.t360, color: '#F43F5E' },
-          { t: 180, v: EMPIRICAL_ANCHORS.d6.t180, color: '#10B981' },
-          { t: 360, v: EMPIRICAL_ANCHORS.d6.t360, color: '#10B981' },
+          { t: 180, v: EMPIRICAL_ANCHORS.d2.t180, color: palette.c2 },
+          { t: 360, v: EMPIRICAL_ANCHORS.d2.t360, color: palette.c2 },
+          { t: 180, v: EMPIRICAL_ANCHORS.d4.t180, color: palette.c4 },
+          { t: 360, v: EMPIRICAL_ANCHORS.d4.t360, color: palette.c4 },
+          { t: 180, v: EMPIRICAL_ANCHORS.d6.t180, color: palette.c6 },
+          { t: 360, v: EMPIRICAL_ANCHORS.d6.t360, color: palette.c6 },
         ].map((pt, idx) => (
           <rect
             key={idx}
-            x={xForTime(pt.t) - 2.5}
-            y={yForTemp(pt.v) - 2.5}
-            width="5"
-            height="5"
+            x={xForTime(pt.t) - 2}
+            y={yForTemp(pt.v) - 2}
+            width="4"
+            height="4"
             fill={pt.color}
-            opacity="0.85"
+            opacity="0.9"
           />
         ))}
 
@@ -195,36 +239,55 @@ export const CryoCurveChart: React.FC<CryoCurveChartProps> = ({
           x2={cursorX}
           y1={PAD.top}
           y2={CHART_H - PAD.bottom}
-          stroke="#E2E8F0"
-          strokeWidth="1.2"
+          stroke={palette.cursor}
+          strokeWidth="1.1"
           strokeDasharray="2 2"
         />
-        <circle cx={cursorX} cy={yForTemp(t2Now)} r="3.2" fill="#38BDF8" stroke="#070B12" strokeWidth="1" />
-        <circle cx={cursorX} cy={yForTemp(t4Now)} r="3.2" fill="#F43F5E" stroke="#070B12" strokeWidth="1" />
-        <circle cx={cursorX} cy={yForTemp(t6Now)} r="3.2" fill="#10B981" stroke="#070B12" strokeWidth="1" />
+        <circle
+          cx={cursorX}
+          cy={yForTemp(t2Now)}
+          r="3"
+          fill={palette.c2}
+          stroke={palette.dotStroke}
+          strokeWidth="1"
+        />
+        <circle
+          cx={cursorX}
+          cy={yForTemp(t4Now)}
+          r="3"
+          fill={palette.c4}
+          stroke={palette.dotStroke}
+          strokeWidth="1"
+        />
+        <circle
+          cx={cursorX}
+          cy={yForTemp(t6Now)}
+          r="3"
+          fill={palette.c6}
+          stroke={palette.dotStroke}
+          strokeWidth="1"
+        />
 
         {/* Selected organ live probe marker */}
         {selectedReading && (
-          <g>
-            <circle
-              cx={cursorX}
-              cy={yForTemp(selectedReading.estimatedTempC)}
-              r="4.5"
-              fill="#FACC15"
-              stroke="#070B12"
-              strokeWidth="1.4"
-            />
-          </g>
+          <circle
+            cx={cursorX}
+            cy={yForTemp(selectedReading.estimatedTempC)}
+            r="4.2"
+            fill={palette.probe}
+            stroke={palette.dotStroke}
+            strokeWidth="1.3"
+          />
         )}
       </svg>
 
-      <div className="flex items-center justify-between text-[11px] text-slate-400 mt-1">
-        <span>
-          Empirical anchors: 180s (-41.4 / -33.0 / +8.0°C) · 360s (-44.9 / -39.5 / -6.8°C)
+      <div className="flex flex-col gap-0.5 text-[10px] text-muted">
+        <span className="font-mono tabular-nums">
+          Anchors · 180s (-41.4 / -33.0 / +8.0°C) · 360s (-44.9 / -39.5 / -6.8°C)
         </span>
         {selectedReading && (
-          <span className="font-mono tabular-nums text-amber-300">
-            Selected: {selectedReading.distanceMm.toFixed(1)} mm ·{' '}
+          <span className="font-mono tabular-nums text-warning">
+            Selected probe: {selectedReading.distanceMm.toFixed(1)} mm ·{' '}
             {selectedReading.estimatedTempC.toFixed(1)}°C
           </span>
         )}

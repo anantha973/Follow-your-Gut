@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { Button } from '@heroui/react';
 import { Minimize2, Maximize2 } from 'lucide-react';
 import type { CtSliceFrame } from '../types/clinical';
 
@@ -8,8 +9,8 @@ interface CtSliceInsetProps {
   onToggleCollapse: () => void;
 }
 
-const CANVAS_W = 272;
-const CANVAS_H = 216;
+const CANVAS_W = 264;
+const CANVAS_H = 208;
 
 export const CtSliceInset: React.FC<CtSliceInsetProps> = ({
   frame,
@@ -25,20 +26,17 @@ export const CtSliceInset: React.FC<CtSliceInsetProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    // Dark radiology CT air backdrop
-    ctx.fillStyle = '#04060A';
+    // Diagnostic dark radiology CT backdrop (standard radiological contrast)
+    ctx.fillStyle = '#070B12';
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
     // Subtle CT calibration reticle grid (20 mm spacing)
     const centerU = frame.axis === 'sagittal' ? 80 : 75;
     const centerV = frame.axis === 'axial' ? 84 : 122;
-    const mmPerPx = 1.08; // ~294 mm horizontal FOV across 272 px
+    const mmPerPx = 1.12;
 
     const toPxX = (u: number) => CANVAS_W * 0.5 + (u - centerU) / mmPerPx;
-    const toPxY = (v: number) =>
-      frame.axis === 'axial'
-        ? CANVAS_H * 0.5 - (v - centerV) / mmPerPx // Anterior (+Z) at top (standard CT orientation!)
-        : CANVAS_H * 0.5 - (v - centerV) / mmPerPx; // Superior (+Y) at top (standard coronal/sagittal CT!)
+    const toPxY = (v: number) => CANVAS_H * 0.5 - (v - centerV) / mmPerPx;
 
     ctx.strokeStyle = 'rgba(30, 41, 59, 0.55)';
     ctx.lineWidth = 0.75;
@@ -57,19 +55,19 @@ export const CtSliceInset: React.FC<CtSliceInsetProps> = ({
       ctx.stroke();
     }
 
-    // Draw Hounsfield-style grayscale solid organ slices + crisp anatomical edge highlights
+    // Hounsfield-style grayscale organ contours + crisp edge highlights
     for (const contour of frame.organContours) {
       const segs = contour.segments;
       if (segs.length < 4) continue;
 
       const lum = contour.ctIntensity;
-      const isHollow = contour.organId === 'stomach' || contour.organId === 'esophagus';
+      const isHollow =
+        contour.organId === 'stomach' || contour.organId === 'esophagus';
       const isNerve =
         contour.organId === 'vagus_anterior' ||
         contour.organId === 'vagus_posterior' ||
         contour.organId === 'phrenic_l';
 
-      // Solid soft-tissue parenchyma fill (centroid fan for solid organs)
       if (!isHollow && !isNerve && segs.length >= 12) {
         let sx = 0;
         let sy = 0;
@@ -92,7 +90,6 @@ export const CtSliceInset: React.FC<CtSliceInsetProps> = ({
         ctx.fill();
       }
 
-      // Crisp CT parenchymal outline (with subtle color cue for nerves & organs)
       ctx.strokeStyle = isNerve
         ? contour.colorHex
         : `rgba(${Math.min(255, lum + 35)}, ${Math.min(255, lum + 38)}, ${Math.min(255, lum + 44)}, 0.92)`;
@@ -105,14 +102,13 @@ export const CtSliceInset: React.FC<CtSliceInsetProps> = ({
       ctx.stroke();
     }
 
-    // Draw 4x4 cm Balloon cross-section + exact 2 mm, 4 mm, and 6 mm cryo zones
+    // Balloon cross-section + exact 2 mm, 4 mm, and 6 mm cryo zones
     if (frame.balloonCrossSectionValid) {
       const bx = toPxX(frame.balloonCenterUV[0]);
       const by = toPxY(frame.balloonCenterUV[1]);
       const rxPx = frame.balloonRadiusUV[0] / mmPerPx;
       const ryPx = frame.balloonRadiusUV[1] / mmPerPx;
 
-      // 6 mm outer thermal drop-off reference ring (emerald/amber)
       const r6x = rxPx + 6 / mmPerPx;
       const r6y = ryPx + 6 / mmPerPx;
       ctx.strokeStyle =
@@ -125,7 +121,6 @@ export const CtSliceInset: React.FC<CtSliceInsetProps> = ({
       ctx.ellipse(bx, by, r6x, r6y, 0, 0, Math.PI * 2);
       ctx.stroke();
 
-      // 4 mm intermediate ablation ring (rose)
       const r4x = rxPx + 4 / mmPerPx;
       const r4y = ryPx + 4 / mmPerPx;
       ctx.strokeStyle = 'rgba(251, 113, 133, 0.82)';
@@ -135,7 +130,6 @@ export const CtSliceInset: React.FC<CtSliceInsetProps> = ({
       ctx.ellipse(bx, by, r4x, r4y, 0, 0, Math.PI * 2);
       ctx.stroke();
 
-      // 2 mm lethal core ring (sky cyan)
       const r2x = rxPx + 2 / mmPerPx;
       const r2y = ryPx + 2 / mmPerPx;
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.92)';
@@ -145,17 +139,24 @@ export const CtSliceInset: React.FC<CtSliceInsetProps> = ({
       ctx.ellipse(bx, by, r2x, r2y, 0, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Balloon lumen fill & contour
       ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
       ctx.strokeStyle = '#BAE6FD';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.ellipse(bx, by, Math.max(rxPx, 1.5), Math.max(ryPx, 1.5), 0, 0, Math.PI * 2);
+      ctx.ellipse(
+        bx,
+        by,
+        Math.max(rxPx, 1.5),
+        Math.max(ryPx, 1.5),
+        0,
+        0,
+        Math.PI * 2,
+      );
       ctx.fill();
       ctx.stroke();
     }
 
-    // Standard Radiology Orientation Markers (A/P/R/L or S/I/R/L)
+    // Standard Radiology Orientation Markers
     ctx.fillStyle = '#94A3B8';
     ctx.font = '600 10px "IBM Plex Mono", monospace';
     ctx.textAlign = 'center';
@@ -182,7 +183,7 @@ export const CtSliceInset: React.FC<CtSliceInsetProps> = ({
       ctx.fillText('A', CANVAS_W - 6, CANVAS_H / 2 + 3);
     }
 
-    // 20 mm Calibrated Scale Bar (bottom-left)
+    // 20 mm Calibrated Scale Bar
     const barPx = 20 / mmPerPx;
     ctx.strokeStyle = '#CBD5E1';
     ctx.lineWidth = 1.5;
@@ -206,15 +207,17 @@ export const CtSliceInset: React.FC<CtSliceInsetProps> = ({
         : `Sagittal CT · X=${frame.positionMm.toFixed(0)} mm`;
 
   return (
-    <div className="fixed top-14 right-4 z-25 bg-[#0A0F1A]/96 border border-slate-800 rounded-md shadow-xl overflow-hidden w-[282px]">
-      <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-slate-800 bg-[#070B12]">
-        <span className="font-mono text-[11px] font-medium text-sky-300 tabular-nums">
+    <div className="absolute top-3 right-3 z-20 bg-surface border border-border rounded-md shadow-lg overflow-hidden w-[274px]">
+      <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-border bg-surface-secondary">
+        <span className="font-mono text-[11px] font-medium text-accent tabular-nums">
           {axisLabel}
         </span>
-        <button
-          type="button"
-          onClick={onToggleCollapse}
-          className="p-0.5 text-slate-400 hover:text-slate-100 cursor-pointer"
+        <Button
+          size="sm"
+          variant="ghost"
+          isIconOnly
+          className="w-6 h-6 min-w-0 text-muted hover:text-foreground"
+          onPress={onToggleCollapse}
           aria-label={collapsed ? 'Expand 2D CT view' : 'Collapse 2D CT view'}
         >
           {collapsed ? (
@@ -222,23 +225,23 @@ export const CtSliceInset: React.FC<CtSliceInsetProps> = ({
           ) : (
             <Minimize2 className="w-3.5 h-3.5" />
           )}
-        </button>
+        </Button>
       </div>
 
       {!collapsed && (
-        <div className="p-1.5">
+        <div className="p-1.5 bg-surface">
           <canvas
             ref={canvasRef}
             width={CANVAS_W}
             height={CANVAS_H}
-            className="w-full h-auto block rounded-xs border border-slate-800/80"
+            className="w-full h-auto block rounded-xs border border-border"
           />
-          <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 mt-1 px-0.5">
-            <span className="text-sky-400">— 2 mm</span>
-            <span className="text-rose-400">⋯ 4 mm</span>
+          <div className="flex items-center justify-between text-[10px] font-mono text-muted mt-1 px-0.5 tabular-nums">
+            <span className="text-accent">— 2 mm</span>
+            <span className="text-danger">⋯ 4 mm</span>
             <span
               className={
-                frame.freezeTimeSec >= 240 ? 'text-rose-400' : 'text-emerald-400'
+                frame.freezeTimeSec >= 240 ? 'text-danger' : 'text-success'
               }
             >
               -- 6 mm

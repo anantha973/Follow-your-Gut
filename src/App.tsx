@@ -1,5 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Upload } from 'lucide-react';
+import { Button, Drawer, Tabs } from '@heroui/react';
+import {
+  Moon,
+  PanelLeft,
+  PanelRight,
+  Sun,
+  Upload,
+} from 'lucide-react';
 import type {
   CameraPreset,
   CatheterState,
@@ -7,13 +14,13 @@ import type {
   CohortId,
   CtSliceFrame,
   CustomAssetCalibration,
-  DockTab,
   LoadedAssetInfo,
   LumenContainmentInfo,
   OrganControlState,
   OrganId,
   ProximityReading,
   SliceAxis,
+  ThemeMode,
   VagalCoverageInfo,
 } from './types/clinical';
 import {
@@ -30,12 +37,38 @@ import {
   AnatomyViewport,
   type ViewportAssetLoaderRef,
 } from './components/AnatomyViewport';
-import { ClinicalDock } from './components/ClinicalDock';
-import { GlbImportModal } from './components/GlbImportModal';
+import { LeftControlRail } from './components/LeftControlRail';
+import { RightInsightsRail } from './components/RightInsightsRail';
+import { ViewportOverlayBar } from './components/ViewportOverlayBar';
+import { ProcedureWalkthroughBar } from './components/ProcedureWalkthroughBar';
 import { CtSliceInset } from './components/CtSliceInset';
+import { GlbImportModal } from './components/GlbImportModal';
+import { ClinicalReportModal } from './components/ClinicalReportModal';
+
+function getInitialTheme(): ThemeMode {
+  try {
+    const saved = window.localStorage.getItem('blizzard_theme');
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch {
+    // Ignore storage access errors in sandboxed iframes
+  }
+  return 'light';
+}
 
 export default function App() {
-  const [catheter, setCatheter] = useState<CatheterState>(INITIAL_CATHETER_STATE);
+  // Theme state (Light clinical mode by default, synced across UI and 3D viewport)
+  const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
+
+  // Desktop collapsible rails + mobile responsive drawers
+  const [leftRailOpen, setLeftRailOpen] = useState(true);
+  const [rightRailOpen, setRightRailOpen] = useState(true);
+  const [mobileLeftOpen, setMobileLeftOpen] = useState(false);
+  const [mobileRightOpen, setMobileRightOpen] = useState(false);
+
+  // Clinical simulation state
+  const [catheter, setCatheter] = useState<CatheterState>(
+    INITIAL_CATHETER_STATE,
+  );
   const [organControls, setOrganControls] =
     useState<Record<OrganId, OrganControlState>>(INITIAL_ORGAN_CONTROLS);
 
@@ -52,8 +85,6 @@ export default function App() {
   const [showCalipers, setShowCalipers] = useState(true);
   const [showLabels, setShowLabels] = useState(true);
 
-  const [activeTab, setActiveTab] = useState<DockTab>('catheter');
-  const [dockCollapsed, setDockCollapsed] = useState(false);
   const [selectedOrganId, setSelectedOrganId] = useState<OrganId | null>(null);
 
   const [readings, setReadings] = useState<ProximityReading[]>([]);
@@ -77,15 +108,19 @@ export default function App() {
   const [walkthroughStep, setWalkthroughStep] = useState(0);
   const [walkthroughAutoPlay, setWalkthroughAutoPlay] = useState(false);
 
-  // CAD Asset Manager + Alignment Calibration state
+  // Modals: CAD Asset Manager + Clinical Report & JSON Export
   const [glbModalOpen, setGlbModalOpen] = useState(false);
+  const [reportModalOpen, setReportModalOpen] = useState(false);
+
   const [assetError, setAssetError] = useState<string | null>(null);
-  const [stomachCalibration, setStomachCalibration] = useState<CustomAssetCalibration>({
-    ...DEFAULT_CALIBRATION,
-  });
-  const [catheterCalibration, setCatheterCalibration] = useState<CustomAssetCalibration>({
-    ...DEFAULT_CALIBRATION,
-  });
+  const [stomachCalibration, setStomachCalibration] =
+    useState<CustomAssetCalibration>({
+      ...DEFAULT_CALIBRATION,
+    });
+  const [catheterCalibration, setCatheterCalibration] =
+    useState<CustomAssetCalibration>({
+      ...DEFAULT_CALIBRATION,
+    });
   const [assetInfo, setAssetInfo] = useState<LoadedAssetInfo>({
     models: [
       {
@@ -106,9 +141,27 @@ export default function App() {
   const loaderRef = useRef<ViewportAssetLoaderRef | null>(null);
   const activeCohort = PATIENT_COHORTS[activeCohortId];
 
+  // Synchronize HeroUI v3 theme classes & attribute on <html>
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.remove('light', 'dark');
+    root.classList.add(theme);
+    root.setAttribute('data-theme', theme);
+    try {
+      window.localStorage.setItem('blizzard_theme', theme);
+    } catch {
+      // Ignore storage access errors
+    }
+  }, [theme]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((t) => (t === 'light' ? 'dark' : 'light'));
+  }, []);
+
   // Apply a 5-step guided procedure walkthrough step cleanly
   const applyWalkthroughStep = useCallback((idx: number) => {
-    const step = PROCEDURE_WALKTHROUGH_STEPS[idx] ?? PROCEDURE_WALKTHROUGH_STEPS[0];
+    const step =
+      PROCEDURE_WALKTHROUGH_STEPS[idx] ?? PROCEDURE_WALKTHROUGH_STEPS[0];
     const cohort = PATIENT_COHORTS[step.cohortId];
     setWalkthroughStep(step.index);
     setActiveCohortId(step.cohortId);
@@ -129,7 +182,7 @@ export default function App() {
     }
   }, []);
 
-  // Auto-Play timer for 5-step clinician demo (advances smoothly every 5.5 s)
+  // Auto-Play timer for 5-step clinician demo
   useEffect(() => {
     if (!walkthroughOpen || !walkthroughAutoPlay) return;
     const id = window.setInterval(() => {
@@ -165,7 +218,7 @@ export default function App() {
     return () => cancelAnimationFrame(rafId);
   }, [catheter.isFreezing]);
 
-  // Keyboard shortcuts: H toggles dock collapse; G/R toggle gizmo
+  // Keyboard shortcuts: H toggles side rails; G/R toggle gizmo
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
@@ -176,7 +229,11 @@ export default function App() {
         return;
       }
       if (e.key === 'h' || e.key === 'H') {
-        setDockCollapsed((c) => !c);
+        setLeftRailOpen((left) => {
+          const next = !left;
+          setRightRailOpen(next);
+          return next;
+        });
       } else if (e.key === 'g' || e.key === 'G') {
         setCatheter((prev) => ({
           ...prev,
@@ -307,7 +364,7 @@ export default function App() {
   const handleToggleWalkthrough = useCallback(() => {
     setWalkthroughOpen((wasOpen) => {
       if (!wasOpen) {
-        setDockCollapsed(false);
+        setMobileLeftOpen(false);
         applyWalkthroughStep(0);
         return true;
       }
@@ -333,7 +390,8 @@ export default function App() {
         readings,
         cohort: activeCohort,
         liverEnlargement,
-        activeModelLabel: activeModelEntry?.label ?? 'Procedural Millimeter Baseline',
+        activeModelLabel:
+          activeModelEntry?.label ?? 'Procedural Millimeter Baseline',
         hasUmcgGlb: assetInfo.activeModelId !== 'procedural',
         vagalCoverage,
         containment,
@@ -351,137 +409,306 @@ export default function App() {
     ],
   );
 
-  const cameraButtons: Array<{ id: CameraPreset; label: string }> = [
-    { id: 'surgical', label: '3D Surgical' },
-    { id: 'axial', label: 'Axial CT' },
-    { id: 'coronal', label: 'Coronal CT' },
-    { id: 'endoluminal', label: 'Endoluminal' },
-  ];
+  const leftRailContent = (
+    <LeftControlRail
+      catheter={catheter}
+      onUpdateCatheter={handleUpdateCatheter}
+      onPathProgressChange={handlePathProgressChange}
+      onApplyPreset={handleApplyPreset}
+      organControls={organControls}
+      onUpdateOrgan={handleUpdateOrgan}
+      assetInfo={assetInfo}
+      onSelectAnatomyModel={(id) => loaderRef.current?.selectAnatomyModel(id)}
+      activeCohort={activeCohort}
+      onSelectCohort={handleSelectCohort}
+      liverEnlargement={liverEnlargement}
+      onLiverEnlargementChange={setLiverEnlargement}
+      sliceAxis={sliceAxis}
+      onSliceAxisChange={handleSliceAxisChange}
+      slicePositionMm={slicePositionMm}
+      onSlicePositionChange={setSlicePositionMm}
+      isotherms={isotherms}
+      walkthroughOpen={walkthroughOpen}
+      onToggleWalkthrough={handleToggleWalkthrough}
+    />
+  );
+
+  const rightRailContent = (
+    <RightInsightsRail
+      readings={readings}
+      organControls={organControls}
+      containment={containment}
+      vagalCoverage={vagalCoverage}
+      selectedOrganId={selectedOrganId}
+      onSelectOrgan={setSelectedOrganId}
+      freezeTimeSec={catheter.freezeTimeSec}
+      inflationPct={catheter.inflationPct}
+      theme={theme}
+      onScrubTime={(t) =>
+        handleUpdateCatheter({ freezeTimeSec: t, isFreezing: false })
+      }
+      onOpenReportModal={() => {
+        setMobileRightOpen(false);
+        setReportModalOpen(true);
+      }}
+    />
+  );
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#070B12] text-slate-100">
-      {/* Strict 3-Zone Top Bar Contract */}
-      <header className="fixed top-0 inset-x-0 z-30 h-12 flex items-center justify-between gap-8 px-5 bg-[#090E18]/95 border-b border-slate-800/90">
-        {/* Zone 1: Single-line Brand Wordmark */}
-        <span className="text-sm font-semibold tracking-tight text-slate-100 whitespace-nowrap shrink-0">
-          Sedivention Blizzard
-        </span>
+    <div className="flex flex-col w-screen h-screen overflow-hidden bg-background text-foreground">
+      {/* Compact Clinical Workstation Top Bar */}
+      <header className="h-12 shrink-0 flex items-center justify-between gap-3 px-3.5 bg-surface border-b border-border z-30">
+        {/* Left: Rail Toggle + Primary Brand Wordmark */}
+        <div className="flex items-center gap-2 shrink-0">
+          <Button
+            size="sm"
+            variant="ghost"
+            isIconOnly
+            className="hidden lg:inline-flex h-8 w-8 min-w-0 text-muted hover:text-foreground"
+            onPress={() => setLeftRailOpen((v) => !v)}
+            aria-label={leftRailOpen ? 'Hide controls panel' : 'Show controls panel'}
+          >
+            <PanelLeft className="w-4 h-4" />
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            isIconOnly
+            className="inline-flex lg:hidden h-8 w-8 min-w-0 text-muted hover:text-foreground"
+            onPress={() => setMobileLeftOpen(true)}
+            aria-label="Open controls panel"
+          >
+            <PanelLeft className="w-4 h-4" />
+          </Button>
+          <span className="text-sm font-semibold tracking-tight text-foreground whitespace-nowrap">
+            Sedivention Blizzard
+          </span>
+        </div>
 
-        {/* Zone 2: 4 Single-line Clinical Camera View Links */}
-        <nav className="flex items-center gap-6 text-xs font-medium">
-          {cameraButtons.map((btn) => (
-            <button
-              key={btn.id}
-              type="button"
-              onClick={() => handleSelectCameraPreset(btn.id)}
-              className={`py-1 border-b-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                cameraPreset === btn.id
-                  ? 'border-sky-400 text-sky-300'
-                  : 'border-transparent text-slate-400 hover:text-slate-100'
-              }`}
-            >
-              {btn.label}
-            </button>
-          ))}
-        </nav>
+        {/* Center: 4 Clinical Camera View Presets */}
+        <div className="hidden md:flex items-center justify-center min-w-0">
+          <Tabs
+            selectedKey={cameraPreset}
+            onSelectionChange={(key) =>
+              handleSelectCameraPreset(String(key) as CameraPreset)
+            }
+          >
+            <Tabs.ListContainer>
+              <Tabs.List
+                aria-label="3D clinical camera viewpoints"
+                className="bg-surface-secondary p-0.5 rounded-md border border-border"
+              >
+                <Tabs.Tab id="surgical" className="text-xs font-medium px-3 py-1">
+                  3D Surgical
+                  <Tabs.Indicator />
+                </Tabs.Tab>
+                <Tabs.Tab id="axial" className="text-xs font-medium px-3 py-1">
+                  Axial CT
+                  <Tabs.Indicator />
+                </Tabs.Tab>
+                <Tabs.Tab id="coronal" className="text-xs font-medium px-3 py-1">
+                  Coronal CT
+                  <Tabs.Indicator />
+                </Tabs.Tab>
+                <Tabs.Tab
+                  id="endoluminal"
+                  className="text-xs font-medium px-3 py-1"
+                >
+                  Endoluminal
+                  <Tabs.Indicator />
+                </Tabs.Tab>
+              </Tabs.List>
+            </Tabs.ListContainer>
+          </Tabs>
+        </div>
 
-        {/* Zone 3: Single Primary Action */}
-        <div className="flex items-center shrink-0">
-          <button
-            type="button"
-            onClick={() => setGlbModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium bg-sky-500 hover:bg-sky-400 text-slate-950 rounded transition-colors cursor-pointer whitespace-nowrap shrink-0"
+        {/* Right: Light/Dark Theme Toggle, Models & CAD, Right Rail Toggle */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <Button
+            size="sm"
+            variant="ghost"
+            isIconOnly
+            className="h-8 w-8 min-w-0 text-muted hover:text-foreground"
+            onPress={toggleTheme}
+            aria-label={
+              theme === 'light'
+                ? 'Switch to dark clinical mode'
+                : 'Switch to light clinical mode'
+            }
+          >
+            {theme === 'light' ? (
+              <Moon className="w-4 h-4" />
+            ) : (
+              <Sun className="w-4 h-4" />
+            )}
+          </Button>
+
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-8 px-2.5 text-xs font-medium whitespace-nowrap"
+            onPress={() => setGlbModalOpen(true)}
           >
             <Upload className="w-3.5 h-3.5" />
-            Models & CAD
-          </button>
+            <span className="hidden sm:inline">Models &amp; CAD</span>
+          </Button>
+
+          <Button
+            size="sm"
+            variant="ghost"
+            isIconOnly
+            className="hidden lg:inline-flex h-8 w-8 min-w-0 text-muted hover:text-foreground"
+            onPress={() => setRightRailOpen((v) => !v)}
+            aria-label={
+              rightRailOpen
+                ? 'Hide clinical insights panel'
+                : 'Show clinical insights panel'
+            }
+          >
+            <PanelRight className="w-4 h-4" />
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            isIconOnly
+            className="inline-flex lg:hidden h-8 w-8 min-w-0 text-muted hover:text-foreground"
+            onPress={() => setMobileRightOpen(true)}
+            aria-label="Open clinical insights panel"
+          >
+            <PanelRight className="w-4 h-4" />
+          </Button>
         </div>
       </header>
 
-      {/* Full-Bleed Unobstructed 3D Clinical Stage */}
-      <main className="w-full h-full">
-        <AnatomyViewport
-          catheter={catheter}
-          onCatheterTransform={handleCatheterTransform}
-          organControls={organControls}
-          cohort={activeCohort}
-          liverEnlargement={liverEnlargement}
-          cameraPreset={cameraPreset}
-          cameraTriggerId={cameraTriggerId}
-          sliceAxis={sliceAxis}
-          slicePositionMm={slicePositionMm}
-          showIsotherms={showIsotherms}
-          showHeatmap={showHeatmap}
-          showCalipers={showCalipers}
-          showLabels={showLabels}
-          selectedOrganId={selectedOrganId}
-          stomachCalibration={stomachCalibration}
-          catheterCalibration={catheterCalibration}
-          onSelectOrgan={setSelectedOrganId}
-          onReadingsUpdate={handleReadingsUpdate}
-          onCtSliceUpdate={setCtSliceFrame}
-          onAssetsChange={setAssetInfo}
-          onAssetError={setAssetError}
-          loaderRef={loaderRef}
-        />
-      </main>
+      {/* Three-Column Clinical Workstation Workspace */}
+      <div className="flex-1 flex min-h-0 overflow-hidden relative">
+        {/* Desktop Left Control Rail */}
+        <aside
+          aria-label="Procedure and anatomy controls"
+          className={`hidden lg:flex shrink-0 flex-col bg-surface border-r border-border transition-[width] duration-200 overflow-hidden ${
+            leftRailOpen ? 'w-[296px]' : 'w-0 border-r-0'
+          }`}
+        >
+          <div className="w-[296px] h-full">{leftRailContent}</div>
+        </aside>
 
-      {/* Synchronized 2D CT Cross-Section Inset (shown only when CT slice plane is active) */}
-      <CtSliceInset
-        frame={ctSliceFrame}
-        collapsed={ctInsetCollapsed}
-        onToggleCollapse={() => setCtInsetCollapsed((c) => !c)}
-      />
+        {/* Center Unobstructed 3D Anatomical Stage */}
+        <main className="relative flex-1 min-w-0 h-full overflow-hidden">
+          <AnatomyViewport
+            theme={theme}
+            catheter={catheter}
+            onCatheterTransform={handleCatheterTransform}
+            organControls={organControls}
+            cohort={activeCohort}
+            liverEnlargement={liverEnlargement}
+            cameraPreset={cameraPreset}
+            cameraTriggerId={cameraTriggerId}
+            sliceAxis={sliceAxis}
+            slicePositionMm={slicePositionMm}
+            showIsotherms={showIsotherms}
+            showHeatmap={showHeatmap}
+            showCalipers={showCalipers}
+            showLabels={showLabels}
+            selectedOrganId={selectedOrganId}
+            stomachCalibration={stomachCalibration}
+            catheterCalibration={catheterCalibration}
+            onSelectOrgan={setSelectedOrganId}
+            onReadingsUpdate={handleReadingsUpdate}
+            onCtSliceUpdate={setCtSliceFrame}
+            onAssetsChange={setAssetInfo}
+            onAssetError={setAssetError}
+            loaderRef={loaderRef}
+          />
 
-      {/* Unified Collapsible Bottom Clinical Console Dock + 5-Step Guided Bar */}
-      <ClinicalDock
-        activeTab={activeTab}
-        onTabChange={setActiveTab}
-        collapsed={dockCollapsed}
-        onToggleCollapse={() => setDockCollapsed((c) => !c)}
-        walkthroughOpen={walkthroughOpen}
-        walkthroughStep={walkthroughStep}
-        walkthroughAutoPlay={walkthroughAutoPlay}
-        onToggleWalkthrough={handleToggleWalkthrough}
-        onSelectWalkthroughStep={(idx) => {
-          setWalkthroughAutoPlay(false);
-          applyWalkthroughStep(idx);
-        }}
-        onToggleWalkthroughAutoPlay={() => setWalkthroughAutoPlay((v) => !v)}
-        catheter={catheter}
-        onUpdateCatheter={handleUpdateCatheter}
-        onPathProgressChange={handlePathProgressChange}
-        onApplyPreset={handleApplyPreset}
-        organControls={organControls}
-        onUpdateOrgan={handleUpdateOrgan}
-        assetInfo={assetInfo}
-        onSelectAnatomyModel={(id) => loaderRef.current?.selectAnatomyModel(id)}
-        activeCohort={activeCohort}
-        onSelectCohort={handleSelectCohort}
-        liverEnlargement={liverEnlargement}
-        onLiverEnlargementChange={setLiverEnlargement}
-        sliceAxis={sliceAxis}
-        onSliceAxisChange={handleSliceAxisChange}
-        slicePositionMm={slicePositionMm}
-        onSlicePositionChange={setSlicePositionMm}
-        showIsotherms={showIsotherms}
-        onToggleIsotherms={() => setShowIsotherms((v) => !v)}
-        showHeatmap={showHeatmap}
-        onToggleHeatmap={() => setShowHeatmap((v) => !v)}
-        showCalipers={showCalipers}
-        onToggleCalipers={() => setShowCalipers((v) => !v)}
-        showLabels={showLabels}
-        onToggleLabels={() => setShowLabels((v) => !v)}
-        readings={readings}
-        vagalCoverage={vagalCoverage}
-        containment={containment}
-        isotherms={isotherms}
-        selectedOrganId={selectedOrganId}
-        onSelectOrgan={setSelectedOrganId}
-        telemetry={telemetry}
-      />
+          {/* Synchronized 2D CT Cross-Section Inset */}
+          <CtSliceInset
+            frame={ctSliceFrame}
+            collapsed={ctInsetCollapsed}
+            onToggleCollapse={() => setCtInsetCollapsed((c) => !c)}
+          />
 
-      {/* Multi-Format CAD & Model Selector Modal */}
+          {/* Bottom-Center Viewport Overlay Stack (Walkthrough + Layer/Heatmap Bar) */}
+          <div className="pointer-events-none absolute inset-x-3 bottom-3 z-20 flex flex-col items-center gap-2">
+            {walkthroughOpen && (
+              <ProcedureWalkthroughBar
+                activeStepIndex={walkthroughStep}
+                autoPlay={walkthroughAutoPlay}
+                onSelectStep={(idx) => {
+                  setWalkthroughAutoPlay(false);
+                  applyWalkthroughStep(idx);
+                }}
+                onToggleAutoPlay={() => setWalkthroughAutoPlay((v) => !v)}
+                onClose={() => {
+                  setWalkthroughAutoPlay(false);
+                  setWalkthroughOpen(false);
+                }}
+              />
+            )}
+
+            <ViewportOverlayBar
+              showHeatmap={showHeatmap}
+              onToggleHeatmap={() => setShowHeatmap((v) => !v)}
+              showCalipers={showCalipers}
+              onToggleCalipers={() => setShowCalipers((v) => !v)}
+              showLabels={showLabels}
+              onToggleLabels={() => setShowLabels((v) => !v)}
+              showIsotherms={showIsotherms}
+              onToggleIsotherms={() => setShowIsotherms((v) => !v)}
+            />
+          </div>
+        </main>
+
+        {/* Desktop Right Clinical Insights Rail */}
+        <aside
+          aria-label="Clinical proximity measurements and insights"
+          className={`hidden lg:flex shrink-0 flex-col bg-surface border-l border-border transition-[width] duration-200 overflow-hidden ${
+            rightRailOpen ? 'w-[336px]' : 'w-0 border-l-0'
+          }`}
+        >
+          <div className="w-[336px] h-full">{rightRailContent}</div>
+        </aside>
+      </div>
+
+      {/* Responsive Mobile/Tablet Drawers (< 1024px) */}
+      <Drawer.Backdrop
+        isOpen={mobileLeftOpen}
+        onOpenChange={setMobileLeftOpen}
+      >
+        <Drawer.Content placement="left" className="max-w-[310px] w-full p-0">
+          <Drawer.Dialog className="h-full flex flex-col bg-surface text-foreground p-0">
+            <Drawer.CloseTrigger />
+            <Drawer.Header className="px-3.5 py-2.5 border-b border-border">
+              <Drawer.Heading className="text-xs font-semibold uppercase tracking-wider text-muted">
+                Procedure Controls
+              </Drawer.Heading>
+            </Drawer.Header>
+            <Drawer.Body className="flex-1 min-h-0 p-0 overflow-hidden">
+              {leftRailContent}
+            </Drawer.Body>
+          </Drawer.Dialog>
+        </Drawer.Content>
+      </Drawer.Backdrop>
+
+      <Drawer.Backdrop
+        isOpen={mobileRightOpen}
+        onOpenChange={setMobileRightOpen}
+      >
+        <Drawer.Content placement="right" className="max-w-[348px] w-full p-0">
+          <Drawer.Dialog className="h-full flex flex-col bg-surface text-foreground p-0">
+            <Drawer.CloseTrigger />
+            <Drawer.Header className="px-3.5 py-2.5 border-b border-border">
+              <Drawer.Heading className="text-xs font-semibold uppercase tracking-wider text-muted">
+                Clinical Measurements
+              </Drawer.Heading>
+            </Drawer.Header>
+            <Drawer.Body className="flex-1 min-h-0 p-0 overflow-hidden">
+              {rightRailContent}
+            </Drawer.Body>
+          </Drawer.Dialog>
+        </Drawer.Content>
+      </Drawer.Backdrop>
+
+      {/* Multi-Format CAD & Model Manager Modal */}
       <GlbImportModal
         isOpen={glbModalOpen}
         onClose={() => setGlbModalOpen(false)}
@@ -506,6 +733,13 @@ export default function App() {
           setCatheterCalibration({ ...DEFAULT_CALIBRATION });
           loaderRef.current?.resetToProcedural();
         }}
+      />
+
+      {/* Clinical Report & Live JSON Telemetry Modal */}
+      <ClinicalReportModal
+        isOpen={reportModalOpen}
+        onOpenChange={setReportModalOpen}
+        telemetry={telemetry}
       />
     </div>
   );

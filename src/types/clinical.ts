@@ -15,7 +15,16 @@ export type OrganId =
   | 'gallbladder'
   | 'vessels';
 
-export type OrganCategory = 'target_nerve' | 'risk_organ' | 'risk_nerve' | 'reference';
+export type OrganCategory =
+  | 'target_nerve'
+  | 'risk_organ'
+  | 'risk_vessel'
+  | 'risk_nerve'
+  | 'reference';
+
+export type ThemeMode = 'light' | 'dark';
+
+export type DistanceFilter = 'all' | 'within_5cm' | 'at_risk';
 
 export type RiskZone =
   | 'target_ablated'

@@ -16,6 +16,7 @@ import type {
   PatientCohortProfile,
   ProximityReading,
   SliceAxis,
+  ThemeMode,
   VagalCoverageInfo,
 } from '../types/clinical';
 import { computeIsothermRadiiMm } from '../engine/cryoPhysics';
@@ -47,6 +48,7 @@ export interface ViewportAssetLoaderRef {
 }
 
 interface AnatomyViewportProps {
+  theme: ThemeMode;
   catheter: CatheterState;
   onCatheterTransform: (posMm: [number, number, number], rotDeg: [number, number, number]) => void;
   organControls: Record<OrganId, OrganControlState>;
@@ -219,6 +221,7 @@ function paint3DSliceCapCanvas(
 }
 
 export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
+  theme,
   catheter,
   onCatheterTransform,
   organControls,
@@ -249,6 +252,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
   const [hoveredLabel, setHoveredLabel] = useState<string | null>(null);
 
   const propsRef = useRef({
+    theme,
     catheter,
     onCatheterTransform,
     organControls,
@@ -270,6 +274,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     onAssetError,
   });
   propsRef.current = {
+    theme,
     catheter,
     onCatheterTransform,
     organControls,
@@ -293,6 +298,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
 
   const controllerRef = useRef<{
     requestRender: () => void;
+    syncTheme: (mode: ThemeMode) => void;
     syncCatheter: (c: CatheterState) => void;
     syncOrgans: (controls: Record<OrganId, OrganControlState>) => void;
     syncAnatomyModifiers: () => void;
@@ -379,20 +385,24 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     underFill.position.set(80, -120, 120);
     scene.add(underFill);
 
-    // Subtle spatial calibration floor grid
-    const gridHelper = new THREE.GridHelper(360, 18, 0x1e293b, 0x111827);
-    gridHelper.position.set(70, 2, 75);
-    const gridMats = Array.isArray(gridHelper.material)
-      ? gridHelper.material
-      : [gridHelper.material];
-    gridMats.forEach((m) => {
-      m.transparent = true;
-      m.opacity = 0.45;
-      m.polygonOffset = true;
-      m.polygonOffsetFactor = 1;
-      m.polygonOffsetUnits = 1;
-    });
-    scene.add(gridHelper);
+    // Subtle spatial calibration floor grids (light & dark pairs swapped seamlessly by syncTheme)
+    const createGrid = (c1: number, c2: number, opacity: number) => {
+      const g = new THREE.GridHelper(360, 18, c1, c2);
+      g.position.set(70, 2, 75);
+      const mats = Array.isArray(g.material) ? g.material : [g.material];
+      mats.forEach((m) => {
+        m.transparent = true;
+        m.opacity = opacity;
+        m.polygonOffset = true;
+        m.polygonOffsetFactor = 1;
+        m.polygonOffsetUnits = 1;
+      });
+      return g;
+    };
+    const lightGridHelper = createGrid(0xcbd5e1, 0xdce3ec, 0.55);
+    const darkGridHelper = createGrid(0x1e293b, 0x111827, 0.45);
+    scene.add(lightGridHelper);
+    scene.add(darkGridHelper);
 
     // 5. Hardware CT Clipping Plane + Solid 3D Slice Cap Canvas Plane
     const activeClippingPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 9999);
@@ -848,7 +858,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       }
     };
 
-    // 10. Projected 2D Callout Labels
+    // 10. Collision-Resolved, Theme-Aware Projected 2D Callout Labels
     const labelNodes = new Map<OrganId, HTMLDivElement>();
     const _projVec = new THREE.Vector3();
 
@@ -866,84 +876,154 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       const h = container.clientHeight || window.innerHeight;
       const ctrls = propsRef.current.organControls;
       const selected = propsRef.current.selectedOrganId;
+      const isDark = propsRef.current.theme === 'dark';
 
-      const showSet = new Set<OrganId>();
-      latestReadings.forEach((r, idx) => {
-        if (
-          r.id === selected ||
-          r.zone === 'danger' ||
-          r.zone === 'caution' ||
-          r.category === 'target_nerve' ||
-          idx < 5
-        ) {
-          if (ctrls[r.id]?.visible) showSet.add(r.id);
-        }
-      });
+      // Prioritize clinically relevant structures and cap visible labels to prevent clutter
+      const scored = latestReadings
+        .filter((r) => ctrls[r.id]?.visible)
+        .map((r) => {
+          let priority = 0;
+          if (r.id === selected) priority += 1000;
+          if (r.zone === 'danger') priority += 500;
+          else if (r.zone === 'caution') priority += 280;
+          if (r.category === 'target_nerve') priority += 220;
+          if (r.category === 'risk_vessel' && r.within5Cm) priority += 160;
+          priority += Math.max(0, 80 - r.distanceMm);
+          return { r, priority };
+        })
+        .sort((a, b) => b.priority - a.priority);
 
-      latestReadings.forEach((r) => {
-        let el = labelNodes.get(r.id);
-        const shouldShow = showSet.has(r.id);
-        if (!shouldShow) {
-          if (el) el.style.opacity = '0';
-          return;
-        }
+      const candidates = scored
+        .filter(
+          (item, idx) =>
+            item.r.id === selected ||
+            item.r.zone === 'danger' ||
+            item.r.zone === 'caution' ||
+            item.r.category === 'target_nerve' ||
+            idx < 5,
+        )
+        .slice(0, 6);
 
-        if (!el) {
-          el = document.createElement('div');
-          el.className =
-            'absolute top-0 left-0 pointer-events-none px-1.5 py-0.5 text-[11px] font-mono tabular-nums whitespace-nowrap border rounded-[3px] transition-opacity duration-100';
-          layer.appendChild(el);
-          labelNodes.set(r.id, el);
-        }
+      const projected: Array<{
+        r: ProximityReading;
+        x: number;
+        y: number;
+        priority: number;
+      }> = [];
 
+      const activeIds = new Set<OrganId>();
+
+      for (const { r, priority } of candidates) {
         _projVec.set(r.closestOrganPt[0], r.closestOrganPt[1], r.closestOrganPt[2]);
         _projVec.project(camera);
-
-        if (_projVec.z < -1 || _projVec.z > 1) {
-          el.style.opacity = '0';
-          return;
-        }
+        if (_projVec.z < -1 || _projVec.z > 1) continue;
 
         const sx = (_projVec.x * 0.5 + 0.5) * w;
         const sy = (-_projVec.y * 0.5 + 0.5) * h;
 
-        if (sx < 12 || sx > w - 12 || sy < 56 || sy > h - 195) {
-          el.style.opacity = '0';
-          return;
+        // Keep labels clear of viewport edges and bottom overlay toolbar
+        if (sx < 14 || sx > w - 154 || sy < 16 || sy > h - 84) continue;
+
+        projected.push({ r, x: Math.round(sx + 10), y: Math.round(sy - 11), priority });
+        activeIds.add(r.id);
+      }
+
+      // Lightweight vertical collision avoidance for nearby screen-space callouts
+      projected.sort((a, b) => a.y - b.y);
+      const minGapY = 24;
+      const boxWidthPx = 148;
+      for (let pass = 0; pass < 2; pass++) {
+        for (let i = 1; i < projected.length; i++) {
+          const prev = projected[i - 1];
+          const curr = projected[i];
+          if (Math.abs(curr.x - prev.x) < boxWidthPx && curr.y - prev.y < minGapY) {
+            const overlap = minGapY - (curr.y - prev.y);
+            prev.y = Math.max(14, prev.y - Math.floor(overlap * 0.4));
+            curr.y = Math.min(h - 80, curr.y + Math.ceil(overlap * 0.6));
+          }
+        }
+      }
+
+      // Hide non-active labels
+      labelNodes.forEach((node, id) => {
+        if (!activeIds.has(id)) {
+          node.style.opacity = '0';
+        }
+      });
+
+      // Position and theme-style active labels
+      for (const item of projected) {
+        const { r, x, y } = item;
+        let el = labelNodes.get(r.id);
+        if (!el) {
+          el = document.createElement('div');
+          el.className =
+            'absolute top-0 left-0 pointer-events-none px-2 py-0.5 text-[11px] font-mono tabular-nums whitespace-nowrap border rounded transition-opacity duration-100';
+          layer.appendChild(el);
+          labelNodes.set(r.id, el);
         }
 
         const shortName = ctrls[r.id]?.shortLabel ?? r.label;
-        const tempStr =
-          propsRef.current.catheter.freezeTimeSec >= 5
-            ? ` · ${r.estimatedTempC >= 0 ? '+' : ''}${r.estimatedTempC.toFixed(0)}°C`
-            : '';
+        const isSelected = r.id === selected;
 
-        const borderColor =
-          r.zone === 'danger'
+        const borderColor = isDark
+          ? r.zone === 'danger'
             ? '#F43F5E'
             : r.zone === 'caution'
               ? '#F59E0B'
               : r.zone === 'target_ablated'
                 ? '#38BDF8'
-                : r.id === selected
+                : isSelected
                   ? '#7DD3FC'
-                  : '#334155';
-        const textColor =
-          r.zone === 'danger'
+                  : '#29374D'
+          : r.zone === 'danger'
+            ? '#DC2626'
+            : r.zone === 'caution'
+              ? '#D97706'
+              : r.zone === 'target_ablated'
+                ? '#0284C7'
+                : isSelected
+                  ? '#0284C7'
+                  : '#CBD5E1';
+
+        const textColor = isDark
+          ? r.zone === 'danger'
             ? '#FDA4AF'
             : r.zone === 'caution'
               ? '#FDE68A'
               : r.zone === 'target_ablated'
                 ? '#BAE6FD'
-                : '#E2E8F0';
+                : '#E2E8F0'
+          : r.zone === 'danger'
+            ? '#B91C1C'
+            : r.zone === 'caution'
+              ? '#B45309'
+              : r.zone === 'target_ablated'
+                ? '#0369A1'
+                : '#0F172A';
 
-        el.style.backgroundColor = 'rgba(7, 11, 18, 0.88)';
+        const glyph =
+          r.zone === 'danger'
+            ? '✖ '
+            : r.zone === 'caution'
+              ? '▲ '
+              : r.category === 'target_nerve'
+                ? '◆ '
+                : '';
+
+        el.style.backgroundColor = isDark
+          ? 'rgba(17, 23, 35, 0.94)'
+          : 'rgba(255, 255, 255, 0.95)';
+        el.style.boxShadow = isDark
+          ? '0 2px 8px rgba(0, 0, 0, 0.45)'
+          : '0 2px 8px rgba(15, 23, 42, 0.1)';
         el.style.borderColor = borderColor;
         el.style.color = textColor;
-        el.textContent = `${shortName} ${r.distanceMm.toFixed(1)} mm${tempStr}`;
-        el.style.transform = `translate3d(${Math.round(sx + 8)}px, ${Math.round(sy - 12)}px, 0)`;
+        el.style.fontWeight = isSelected || r.zone === 'danger' ? '600' : '500';
+        el.textContent = `${glyph}${shortName} · ${r.distanceMm.toFixed(1)} mm`;
+        el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
         el.style.opacity = '1';
-      });
+      }
     };
 
     // 11. Smooth Damped Camera Choreography
@@ -1122,6 +1202,43 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     renderer.domElement.addEventListener('pointerup', handlePointerUp);
 
     // 14. Imperative Sync Helpers
+    const syncTheme = (mode: ThemeMode) => {
+      const isDark = mode === 'dark';
+      const bgHex = isDark ? '#0B0F17' : '#EBF0F6';
+      scene.background = new THREE.Color(bgHex);
+      scene.fog = new THREE.FogExp2(bgHex, isDark ? 0.00085 : 0.0005);
+      renderer.toneMappingExposure = isDark ? 1.08 : 1.02;
+
+      if (isDark) {
+        hemiLight.color.set('#B8D4F5');
+        hemiLight.groundColor.set('#1B2536');
+        hemiLight.intensity = 0.85;
+        keyLight.color.set('#FFF3E6');
+        keyLight.intensity = 1.65;
+        rimLight.color.set('#7DD3FC');
+        rimLight.intensity = 0.95;
+        underFill.color.set('#94A3B8');
+        underFill.intensity = 0.42;
+        sliceFrameMat.color.set('#38BDF8');
+      } else {
+        hemiLight.color.set('#F8FAFC');
+        hemiLight.groundColor.set('#CBD5E1');
+        hemiLight.intensity = 1.08;
+        keyLight.color.set('#FFF7ED');
+        keyLight.intensity = 1.45;
+        rimLight.color.set('#93C5FD');
+        rimLight.intensity = 0.6;
+        underFill.color.set('#E2E8F0');
+        underFill.intensity = 0.45;
+        sliceFrameMat.color.set('#0284C7');
+      }
+
+      lightGridHelper.visible = !isDark;
+      darkGridHelper.visible = isDark;
+      updateProjectedLabels();
+      requestRender();
+    };
+
     const syncCatheter = (c: CatheterState) => {
       if (!isGizmoDragging) {
         catheterHandles.root.position.set(c.positionMm[0], c.positionMm[1], c.positionMm[2]);
@@ -1480,6 +1597,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
 
     controllerRef.current = {
       requestRender,
+      syncTheme,
       syncCatheter,
       syncOrgans,
       syncAnatomyModifiers,
@@ -1516,16 +1634,19 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       }
     })();
 
-    // Resize & WebGL Context Lost Listeners
+    // ResizeObserver (handles side-rail collapse/expand smoothly) + Window Resize + WebGL Context Lost
     const handleResize = () => {
       const w = container.clientWidth || window.innerWidth;
       const h = container.clientHeight || window.innerHeight;
+      if (w < 2 || h < 2) return;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
       requestRender();
     };
     window.addEventListener('resize', handleResize);
+    const resizeObserver = new ResizeObserver(() => handleResize());
+    resizeObserver.observe(container);
 
     const handleContextLost = (e: Event) => {
       e.preventDefault();
@@ -1539,6 +1660,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
 
     // Initial scene population
+    syncTheme(propsRef.current.theme);
     rebuildSampledGeometries();
     syncOrgans(propsRef.current.organControls);
     syncSlice(propsRef.current.sliceAxis, propsRef.current.slicePositionMm);
@@ -1554,6 +1676,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       disposed = true;
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
+      resizeObserver.disconnect();
       window.removeEventListener('resize', handleResize);
       renderer.domElement.removeEventListener('pointermove', handlePointerMove);
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
@@ -1578,6 +1701,8 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       sliceFillGeo.dispose();
       sliceFillMat.dispose();
       sliceCapTexture.dispose();
+      lightGridHelper.dispose();
+      darkGridHelper.dispose();
       envTarget.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
@@ -1591,6 +1716,9 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
   }, [loaderRef]);
 
   // Reactive sync bridges (never tear down WebGLRenderer)
+  useEffect(() => {
+    controllerRef.current?.syncTheme(theme);
+  }, [theme]);
   useEffect(() => {
     controllerRef.current?.syncCatheter(catheter);
   }, [
@@ -1669,7 +1797,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
 
   return (
     <div
-      className="relative w-full h-full overflow-hidden bg-[#070B12]"
+      className="relative w-full h-full overflow-hidden bg-background"
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
@@ -1685,31 +1813,31 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       />
 
       {hoveredLabel && (
-        <div className="pointer-events-none absolute top-14 left-5 z-20 px-2.5 py-1 bg-[#0F1623]/95 border border-slate-700/80 rounded text-xs text-slate-200 font-medium">
+        <div className="pointer-events-none absolute top-3 left-3 z-20 px-2.5 py-1 bg-surface border border-border rounded text-xs text-foreground font-medium shadow-sm">
           {hoveredLabel}
         </div>
       )}
 
       {isDragOver && (
-        <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#070B12]/90 border-2 border-dashed border-sky-400">
-          <div className="text-center px-6 py-4 bg-[#0F1623] border border-slate-700 rounded-md">
-            <p className="text-base font-semibold text-sky-300">
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-background/90 border-2 border-dashed border-accent">
+          <div className="text-center px-6 py-4 bg-surface border border-border rounded-md shadow-lg">
+            <p className="text-sm font-semibold text-accent">
               Drop 3D Anatomy or CAD Model (.glb / .stl / .obj)
             </p>
-            <p className="text-xs text-slate-400 mt-1">
-              Adds to Model Selector, patches localized thermal heatmap shader, and refreshes mm distance math
+            <p className="text-xs text-muted mt-1">
+              Adds to Model Selector, patches proximity heatmap shader, and refreshes millimeter distance calculations
             </p>
           </div>
         </div>
       )}
 
       {contextLost && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center bg-[#070B12]">
-          <div className="max-w-md px-6 py-5 bg-[#0F1623] border border-slate-700 rounded-md text-center">
-            <p className="text-sm font-semibold text-slate-100">
+        <div className="absolute inset-0 z-50 flex items-center justify-center bg-background">
+          <div className="max-w-md px-6 py-5 bg-surface border border-border rounded-md text-center shadow-lg">
+            <p className="text-sm font-semibold text-foreground">
               3D Graphics Context Suspended
             </p>
-            <p className="text-xs text-slate-400 mt-2">
+            <p className="text-xs text-muted mt-2">
               Your browser temporarily paused WebGL acceleration. Reload the tab to restore the anatomical stage.
             </p>
           </div>

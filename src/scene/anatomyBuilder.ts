@@ -675,7 +675,7 @@ export function buildProceduralUpperAbdomen(
   );
   attachThermalHeatmapToMaterial(arteryMat, heatmapUniforms, {
     isTargetNerve: false,
-    applyHeatmap: false,
+    applyHeatmap: true,
     solidCutHex: '#991B1B',
   });
   const veinMat = trackMat(
@@ -689,7 +689,7 @@ export function buildProceduralUpperAbdomen(
   );
   attachThermalHeatmapToMaterial(veinMat, heatmapUniforms, {
     isTargetNerve: false,
-    applyHeatmap: false,
+    applyHeatmap: true,
     solidCutHex: '#1D4ED8',
   });
 

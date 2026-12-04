@@ -63,6 +63,7 @@ const HEATMAP_TRACKED_ORGANS = new Set<OrganId>([
   'kidney_l',
   'diaphragm',
   'esophagus',
+  'vessels',
 ]);
 
 function isGlbMagic(buffer: ArrayBuffer): boolean {
