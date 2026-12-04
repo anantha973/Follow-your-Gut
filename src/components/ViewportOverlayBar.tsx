@@ -61,7 +61,7 @@ export const ViewportOverlayBar: React.FC<ViewportOverlayBarProps> = ({
     },
     {
       id: 'targetGuide',
-      label: '4×4 Guide',
+      label: '3.8×3.8 Guide',
       active: showTargetGuide,
       onClick: onToggleTargetGuide,
       icon: Crosshair,

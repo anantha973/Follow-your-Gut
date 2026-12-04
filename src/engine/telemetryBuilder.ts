@@ -73,7 +73,7 @@ export function buildTelemetrySnapshot(params: {
     summaryBullets.push(`ALERT — ${containment.message}`);
   } else {
     summaryBullets.push(
-      `${anchorLabel}. Oblique 4 × 4 cm ablation-line alignment is ${physicsFeedback.ablationLineAlignmentPct}% with ${vagalCoverage.coveragePct}% vagal band coverage (mean ${vagalCoverage.meanBandTempC.toFixed(1)} °C).`,
+      `${anchorLabel}. Oblique 3.8 × 3.8 cm ablation-plane alignment is ${physicsFeedback.ablationLineAlignmentPct}% with ${vagalCoverage.coveragePct}% vagal band coverage (mean ${vagalCoverage.meanBandTempC.toFixed(1)} °C).`,
     );
   }
 
@@ -85,7 +85,7 @@ export function buildTelemetrySnapshot(params: {
     );
   } else if (catheter.freezeTimeSec < 60) {
     summaryBullets.push(
-      `Pre-ablation positioning (${Math.round(catheter.freezeTimeSec)} s): seat proximal anchor at cardia, inflate 40 × 24 mm oblate cryo-balloon, and run 180 s freeze.`,
+      `Pre-ablation positioning (${Math.round(catheter.freezeTimeSec)} s): seat proximal 15 × 14 mm anchor at GEJ, inflate 54 × 26 mm oblate cryo-balloon, and run 180 s freeze.`,
     );
   } else {
     const missed = targetNerves
@@ -93,7 +93,7 @@ export function buildTelemetrySnapshot(params: {
       .map((t) => `${t.label} (${t.distanceMm.toFixed(1)} mm, ${t.estimatedTempC.toFixed(1)} °C)`);
     if (missed.length > 0) {
       summaryBullets.push(
-        `Sub-therapeutic vagal trunk coverage: align 40 mm oblate equator with cardia–fundus ablation line for ${missed.join(' and ')}.`,
+        `Sub-therapeutic vagal trunk coverage: align 54 mm oblate equator with cardia–fundus ablation plane for ${missed.join(' and ')}.`,
       );
     }
   }

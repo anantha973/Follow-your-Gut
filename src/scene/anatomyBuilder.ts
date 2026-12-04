@@ -28,6 +28,8 @@ export interface ProceduralAnatomyHandles {
     spleenMedialShiftMm: number;
   }) => void;
   updateAblationBandColors: (sampleTempsC: Float32Array) => void;
+  /** One-time raycast placement of vagal trunks onto the real loaded GLB stomach & esophagus */
+  snapNervesToGlbSurface: (stomachObjects: THREE.Object3D[]) => void;
   dispose: () => void;
 }
 
@@ -129,6 +131,8 @@ export function buildProceduralUpperAbdomen(
     applyHeatmap: false,
     solidCutHex: stomachSpec.solidCutHex,
     bioSpec: stomachSpec,
+    isStomachWall: true,
+    ghostLowerBowel: false,
   });
 
   const stomachSpine = new THREE.CatmullRomCurve3(
@@ -277,21 +281,23 @@ export function buildProceduralUpperAbdomen(
     bioSpec: diaSpec,
   });
 
-  const diaGeo = trackGeo(new THREE.PlaneGeometry(255, 195, 72, 54));
+  // Anchored to real GLB GEJ hiatus (105.3, 141.4, 85.0) and fundus apex (148.5, 165.4, 84.5)
+  const diaGeo = trackGeo(new THREE.PlaneGeometry(265, 200, 72, 54));
   diaGeo.rotateX(-Math.PI / 2);
   const dPos = diaGeo.attributes.position;
   for (let i = 0; i < dPos.count; i++) {
     const lx = dPos.getX(i);
     const lz = dPos.getZ(i);
-    const worldX = lx + 65;
+    const worldX = lx + 82;
     const worldZ = lz + 85;
-    const nx = (worldX - 65) / 132;
-    const nz = (worldZ - 85) / 98;
+    const nx = (worldX - 82) / 136;
+    const nz = (worldZ - 85) / 102;
     const r2 = nx * nx + nz * nz;
-    const rightDome = 36 * Math.exp(-((worldX - 5) ** 2 / 4600 + (worldZ - 86) ** 2 / 4200));
-    const leftDome = 24 * Math.exp(-((worldX - 110) ** 2 / 4200 + (worldZ - 88) ** 2 / 3800));
-    const skirtDrop = Math.max(0, r2 - 0.52) * 58;
-    const y = 143 + rightDome + leftDome - skirtDrop;
+    const rightDome = 34 * Math.exp(-((worldX - 18) ** 2 / 4800 + (worldZ - 86) ** 2 / 4200));
+    const leftDome = 27 * Math.exp(-((worldX - 144) ** 2 / 4200 + (worldZ - 85) ** 2 / 3800));
+    const hiatusDip = 13 * Math.exp(-((worldX - 105.3) ** 2 + (worldZ - 85.0) ** 2) / 520);
+    const skirtDrop = Math.max(0, r2 - 0.54) * 56;
+    const y = 148 + rightDome + leftDome - hiatusDip - skirtDrop;
     dPos.setXYZ(i, worldX, y, worldZ);
   }
   diaGeo.computeVertexNormals();
@@ -508,14 +514,24 @@ export function buildProceduralUpperAbdomen(
   setLiverEnlargement(0);
 
   // ---------------------------------------------------------------------------
-  // 8. TARGET & OFF-TARGET NERVES (with Wet Fascicular & Thermal Heatmap Shader)
+  // 8. TARGET & OFF-TARGET NERVES (GLB-Calibrated + One-Time Raycast Snapping)
   // ---------------------------------------------------------------------------
+  interface NerveTubeRecord {
+    mesh: THREE.Mesh;
+    basePoints: THREE.Vector3[];
+    radius: number;
+  }
+
+  const vagalAnteriorRecords: NerveTubeRecord[] = [];
+  const vagalPosteriorRecords: NerveTubeRecord[] = [];
+
   const buildNerveGroup = (
     id: OrganId,
     emissiveHex: string,
     trunks: THREE.Vector3[][],
     radius: number,
     isTargetNerve: boolean,
+    recordOut?: NerveTubeRecord[],
   ) => {
     const g = makeGroup(id);
     const spec = ORGAN_BIO_SPECS[id];
@@ -535,108 +551,123 @@ export function buildProceduralUpperAbdomen(
     trunks.forEach((pts, idx) => {
       const curve = new THREE.CatmullRomCurve3(pts);
       const r = idx === 0 ? radius : radius * 0.72;
-      const geo = trackGeo(new THREE.TubeGeometry(curve, 52, r, 14, false));
+      const geo = new THREE.TubeGeometry(curve, 52, r, 14, false);
       geo.computeBoundingBox();
       const mesh = new THREE.Mesh(geo, mat);
       mesh.renderOrder = 5;
       g.add(mesh);
+      if (recordOut) {
+        recordOut.push({
+          mesh,
+          basePoints: pts.map((p) => p.clone()),
+          radius: r,
+        });
+      } else {
+        trackGeo(geo);
+      }
     });
     return g;
   };
 
+  // Anterior (Left) Vagal Trunk: anterior GLB esophagus -> anterior GEJ/cardia -> anterior lesser curvature & fundic branches
   buildNerveGroup(
     'vagus_anterior',
     '#854D0E',
     [
       [
-        new THREE.Vector3(50, 206, 78),
-        new THREE.Vector3(60, 178, 86),
-        new THREE.Vector3(75, 152, 99.5),
-        new THREE.Vector3(93, 138, 108.2),
-        new THREE.Vector3(103, 128, 113.6),
-        new THREE.Vector3(105, 114, 117.0),
-        new THREE.Vector3(96, 88, 125.0),
+        new THREE.Vector3(76, 204, 48),
+        new THREE.Vector3(82, 184, 59),
+        new THREE.Vector3(94, 162, 74),
+        new THREE.Vector3(107, 142, 95),
+        new THREE.Vector3(119, 126, 108),
+        new THREE.Vector3(124, 108, 114),
+        new THREE.Vector3(116, 86, 116),
       ],
       [
-        new THREE.Vector3(75, 152, 99.5),
-        new THREE.Vector3(96, 146, 106),
-        new THREE.Vector3(114, 136, 106),
+        new THREE.Vector3(107, 142, 95),
+        new THREE.Vector3(124, 144, 104),
+        new THREE.Vector3(144, 144, 104),
       ],
       [
-        new THREE.Vector3(75, 152, 99.5),
-        new THREE.Vector3(66, 136, 103),
-        new THREE.Vector3(52, 124, 108),
+        new THREE.Vector3(107, 142, 95),
+        new THREE.Vector3(104, 124, 98),
+        new THREE.Vector3(96, 108, 102),
       ],
     ],
     1.55,
     true,
+    vagalAnteriorRecords,
   );
 
+  // Posterior (Right) Vagal Trunk: posterior GLB esophagus -> posterior GEJ/cardia -> posterior lesser curvature & fundic branch
   buildNerveGroup(
     'vagus_posterior',
     '#713F12',
     [
       [
-        new THREE.Vector3(49, 206, 62),
-        new THREE.Vector3(59, 176, 69),
-        new THREE.Vector3(74, 151, 79.5),
-        new THREE.Vector3(92, 138, 78.2),
-        new THREE.Vector3(102, 128, 76.0),
-        new THREE.Vector3(104, 114, 75.2),
-        new THREE.Vector3(92, 88, 80.5),
+        new THREE.Vector3(74, 204, 34),
+        new THREE.Vector3(80, 184, 44),
+        new THREE.Vector3(91, 162, 57),
+        new THREE.Vector3(103, 140, 74),
+        new THREE.Vector3(118, 122, 62),
+        new THREE.Vector3(122, 104, 58),
+        new THREE.Vector3(110, 84, 64),
       ],
       [
-        new THREE.Vector3(74, 151, 79.5),
-        new THREE.Vector3(95, 145, 79.5),
-        new THREE.Vector3(112, 134, 78.0),
+        new THREE.Vector3(103, 140, 74),
+        new THREE.Vector3(124, 138, 60),
+        new THREE.Vector3(144, 136, 56),
       ],
     ],
     1.5,
     true,
+    vagalPosteriorRecords,
   );
 
+  // Left Phrenic Nerve: descends along mediastinum and fans across left hemidiaphragm above GLB fundus
   buildNerveGroup(
     'phrenic_l',
     '#881337',
     [
       [
-        new THREE.Vector3(98, 224, 96),
-        new THREE.Vector3(106, 196, 98),
-        new THREE.Vector3(102, 173, 94),
-        new THREE.Vector3(122, 166, 86),
-        new THREE.Vector3(144, 154, 78),
+        new THREE.Vector3(116, 224, 96),
+        new THREE.Vector3(124, 198, 96),
+        new THREE.Vector3(126, 177, 90),
+        new THREE.Vector3(144, 174, 86),
+        new THREE.Vector3(164, 162, 80),
       ],
       [
-        new THREE.Vector3(102, 173, 94),
-        new THREE.Vector3(86, 169, 108),
-        new THREE.Vector3(74, 162, 122),
+        new THREE.Vector3(126, 177, 90),
+        new THREE.Vector3(112, 172, 106),
+        new THREE.Vector3(100, 164, 120),
       ],
       [
-        new THREE.Vector3(102, 173, 94),
-        new THREE.Vector3(114, 164, 68),
+        new THREE.Vector3(126, 177, 90),
+        new THREE.Vector3(138, 169, 66),
       ],
     ],
     1.35,
     false,
   );
 
+  // Celiac Plexus: deep posterior to lesser curvature near celiac trunk & superior pancreatic border
   const celiacGroup = buildNerveGroup(
     'celiac_plexus',
     '#7C2D12',
     [
       [
-        new THREE.Vector3(54, 112, 54),
-        new THREE.Vector3(64, 102, 60),
-        new THREE.Vector3(76, 104, 62),
+        new THREE.Vector3(78, 116, 48),
+        new THREE.Vector3(90, 108, 54),
+        new THREE.Vector3(104, 110, 56),
       ],
       [
-        new THREE.Vector3(64, 102, 60),
-        new THREE.Vector3(84, 112, 66),
+        new THREE.Vector3(90, 108, 54),
+        new THREE.Vector3(110, 116, 60),
       ],
       [
-        new THREE.Vector3(64, 102, 60),
-        new THREE.Vector3(48, 96, 56),
-        new THREE.Vector3(44, 82, 52),
+        new THREE.Vector3(90, 108, 54),
+        new THREE.Vector3(74, 100, 50),
+        new THREE.Vector3(68, 86, 48),
       ],
     ],
     1.3,
@@ -658,10 +689,91 @@ export function buildProceduralUpperAbdomen(
     bioSpec: celiacSpec,
   });
   const gangL = new THREE.Mesh(ganglionGeo, ganglionMat);
-  gangL.position.set(66, 102, 58);
+  gangL.position.set(94, 108, 54);
   const gangR = new THREE.Mesh(ganglionGeo, ganglionMat);
-  gangR.position.set(50, 100, 54);
+  gangR.position.set(76, 106, 50);
   celiacGroup.add(gangL, gangR);
+
+  // One-time raycast placement of vagal nerve trunks onto the real loaded GLB GI mesh surface
+  const snapNervesToGlbSurface = (stomachObjects: THREE.Object3D[]) => {
+    const stomachMeshes: THREE.Mesh[] = [];
+    for (const obj of stomachObjects) {
+      obj.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) stomachMeshes.push(o as THREE.Mesh);
+      });
+    }
+    if (stomachMeshes.length === 0) return;
+
+    const prevSides: Array<{ mat: THREE.Material; side: THREE.Side }> = [];
+    for (const sm of stomachMeshes) {
+      sm.updateMatrixWorld(true);
+      const mats = Array.isArray(sm.material) ? sm.material : [sm.material];
+      for (const m of mats) {
+        if (m) {
+          prevSides.push({ mat: m, side: m.side });
+          m.side = THREE.DoubleSide;
+        }
+      }
+    }
+
+    const raycaster = new THREE.Raycaster();
+    const origin = new THREE.Vector3();
+    const dir = new THREE.Vector3();
+    const NERVE_SURFACE_OFFSET_MM = 1.6;
+
+    const snapPoint = (pt: THREE.Vector3, isAnterior: boolean): THREE.Vector3 => {
+      if (pt.y > 144) {
+        // Esophageal segment: interpolate centerline X,Z from real GLB esophagus spline
+        const u = THREE.MathUtils.clamp((210 - pt.y) / (210 - 141.4), 0, 1);
+        esophCurve.getPointAt(u, origin);
+        origin.y = pt.y;
+        dir.set(pt.x - origin.x, 0, pt.z - origin.z);
+        if (dir.lengthSq() < 1e-4) dir.set(0, 0, isAnterior ? 1 : -1);
+        dir.normalize();
+      } else {
+        // Cardia / fundus / lesser-curvature segment: cast outward from gastric chamber interior
+        origin.set(134, THREE.MathUtils.clamp(pt.y, 94, 136), 82);
+        dir.subVectors(pt, origin);
+        if (dir.lengthSq() < 1e-4) dir.set(0, 0, isAnterior ? 1 : -1);
+        dir.normalize();
+      }
+
+      raycaster.set(origin, dir);
+      raycaster.near = 0.5;
+      raycaster.far = 75;
+      const hits = raycaster.intersectObjects(stomachMeshes, false);
+      if (hits.length === 0) return pt.clone();
+
+      // Choose outermost hit on the stomach/esophagus wall
+      let bestHit = hits[0];
+      for (const h of hits) {
+        if (h.point.y >= 62 && h.distance > bestHit.distance) {
+          bestHit = h;
+        }
+      }
+      return bestHit.point.clone().addScaledVector(dir, NERVE_SURFACE_OFFSET_MM);
+    };
+
+    const rebuildRecords = (records: NerveTubeRecord[], isAnterior: boolean) => {
+      for (const rec of records) {
+        const snapped = rec.basePoints.map((p) => snapPoint(p, isAnterior));
+        const curve = new THREE.CatmullRomCurve3(snapped);
+        const nextGeo = new THREE.TubeGeometry(curve, 52, rec.radius, 14, false);
+        nextGeo.computeBoundingBox();
+        rec.mesh.geometry.dispose();
+        rec.mesh.geometry = nextGeo;
+      }
+    };
+
+    rebuildRecords(vagalAnteriorRecords, true);
+    rebuildRecords(vagalPosteriorRecords, false);
+
+    for (const entry of prevSides) {
+      entry.mat.side = entry.side;
+    }
+    organGroups.vagus_anterior.updateMatrixWorld(true);
+    organGroups.vagus_posterior.updateMatrixWorld(true);
+  };
 
   // ---------------------------------------------------------------------------
   // 9. REFERENCE ORIENTATION STRUCTURES (Fallback procedural meshes)
@@ -826,6 +938,8 @@ export function buildProceduralUpperAbdomen(
 
   const dispose = () => {
     geometriesToDispose.forEach((g) => g.dispose());
+    vagalAnteriorRecords.forEach((r) => r.mesh.geometry?.dispose());
+    vagalPosteriorRecords.forEach((r) => r.mesh.geometry?.dispose());
     extraMaterialsToDispose.forEach((m) => m.dispose());
   };
 
@@ -835,6 +949,7 @@ export function buildProceduralUpperAbdomen(
     setLiverEnlargement,
     applyCohortModifiers,
     updateAblationBandColors,
+    snapNervesToGlbSurface,
     dispose,
   };
 }

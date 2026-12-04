@@ -97,20 +97,20 @@ const CAMERA_VIEWS: Record<
   { pos: [number, number, number]; target: [number, number, number] }
 > = {
   surgical: {
-    pos: [122, 166, 358],
-    target: [86, 124, 86],
+    pos: [152, 168, 368],
+    target: [118, 128, 86],
   },
   axial: {
-    pos: [88, 430, 92],
-    target: [88, 126, 88],
+    pos: [122, 435, 86],
+    target: [122, 128, 86],
   },
   coronal: {
-    pos: [84, 130, 392],
-    target: [84, 126, 86],
+    pos: [118, 132, 398],
+    target: [118, 128, 86],
   },
   endoluminal: {
-    pos: [67, 158, 86],
-    target: [104, 125, 98],
+    pos: [94, 154, 72],
+    target: [139, 129, 78],
   },
 };
 
@@ -646,7 +646,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         if (!meta.tracked) return;
 
         const glbNodes = activeLoaded?.mappedOrgans[id];
-        if (glbNodes && glbNodes.length > 0 && id !== 'stomach') {
+        if (glbNodes && glbNodes.length > 0) {
           const allPts: number[] = [];
           for (const node of glbNodes) {
             const pts = extractWorldSurfacePoints(node, 700);
@@ -790,7 +790,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
 
         if (id === 'stomach' && customStomachObj) {
           objects.push(customStomachObj.group);
-        } else if (activeLoaded?.mappedOrgans[id]?.length && id !== 'stomach') {
+        } else if (activeLoaded?.mappedOrgans[id]?.length) {
           objects.push(...activeLoaded.mappedOrgans[id]!);
         } else if (anatomy.organGroups[id]) {
           objects.push(anatomy.organGroups[id]);
@@ -865,7 +865,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         isotherms.r0C,
       );
       heatmapUniforms.uCryoActive.value =
-        effInfl >= 15 ? THREE.MathUtils.clamp(c.freezeTimeSec / 35, 0, 1) : 0;
+        effInfl >= 15 ? THREE.MathUtils.clamp(c.freezeTimeSec / 60, 0, 1) : 0;
       heatmapUniforms.uWallBufferMm.value = cohort.wallThicknessOffsetMm;
       heatmapUniforms.uHeatmapEnabled.value = propsRef.current.showHeatmap ? 1 : 0;
 
@@ -941,9 +941,9 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
 
       const anchors = targetGuide.getLabelAnchors();
       const defs: Array<{ id: string; text: string; pos: THREE.Vector3; accent: boolean }> = [
-        { id: 'fundus4cm', text: '4 cm Fundus', pos: anchors.fundusMid, accent: false },
-        { id: 'cardia4cm', text: '4 cm Cardia', pos: anchors.cardiaMid, accent: false },
-        { id: 'ablation4x4', text: '4×4 Ablation Line', pos: anchors.ablationMid, accent: true },
+        { id: 'fundus4cm', text: '3.8 cm Fundus', pos: anchors.fundusMid, accent: false },
+        { id: 'cardia4cm', text: '3.8 cm Cardia', pos: anchors.cardiaMid, accent: false },
+        { id: 'ablation4x4', text: '3.8×3.8 Oblique Plane', pos: anchors.ablationMid, accent: true },
       ];
 
       for (const item of defs) {
@@ -1550,22 +1550,31 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       });
       const activeLoaded = getActiveLoadedAbdomen();
       const sliceActive = propsRef.current.sliceAxis !== 'none';
+      const hasGlbGiMesh = Boolean(
+        activeLoaded?.mappedOrgans.stomach?.length && !customStomachObj,
+      );
 
       (Object.keys(ctrls) as OrganId[]).forEach((id) => {
         const cfg = ctrls[id];
         const glbNodes = activeLoaded?.mappedOrgans[id];
-        const hasGlbReplacement = Boolean(glbNodes && glbNodes.length > 0 && id !== 'stomach');
+        const hasGlbReplacement = Boolean(glbNodes && glbNodes.length > 0);
         const hasCustomStomach = Boolean(customStomachObj && id === 'stomach');
+        // Real GLB GI mesh includes both the stomach and the real esophagus
+        const replacedByGlbEsophagus = id === 'esophagus' && hasGlbGiMesh;
 
         const procGroup = anatomy.organGroups[id];
         if (procGroup) {
-          procGroup.visible = cfg.visible && !hasGlbReplacement && !hasCustomStomach;
+          procGroup.visible =
+            cfg.visible &&
+            !hasGlbReplacement &&
+            !hasCustomStomach &&
+            !replacedByGlbEsophagus;
           applyOrganMaterialState(procGroup, cfg.opacity, sliceActive);
         }
 
-        if (glbNodes && id !== 'stomach') {
+        if (glbNodes) {
           glbNodes.forEach((node) => {
-            node.visible = cfg.visible;
+            node.visible = cfg.visible && !hasCustomStomach;
             applyOrganMaterialState(node, cfg.opacity, sliceActive);
           });
         }
@@ -1593,11 +1602,12 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         spleenMedialShiftMm: cohort.spleenMedialShiftMm,
       });
 
-      // Apply real-mesh left-lobe vertex deformation + spleen shift to active loaded GLB/STL!
+      // Apply real-mesh left-lobe vertex deformation + spleen & hiatal shifts to active loaded GLB!
       const activeLoaded = getActiveLoadedAbdomen();
       if (activeLoaded) {
         activeLoaded.applyLiverEnlargement(liverFactor);
         activeLoaded.applySpleenMedialShift(cohort.spleenMedialShiftMm);
+        activeLoaded.applyHiatalShift(cohort.hiatalShiftMm);
       }
 
       if (customStomachObj) {
@@ -1714,14 +1724,14 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         scene.remove(existing.root);
         existing.dispose();
       }
-      // Keep merged GI mesh hidden by default so translucent isolated stomach stays clear
-      if (result.mappedOrgans.stomach) {
-        result.mappedOrgans.stomach.forEach((n) => {
-          n.visible = false;
-        });
-      }
       loadedAbdomenModels.set(id, result);
       scene.add(result.root);
+
+      // Snap procedural vagal trunks once onto the real loaded GLB stomach & esophagus surface
+      if (result.mappedOrgans.stomach && result.mappedOrgans.stomach.length > 0) {
+        result.root.updateMatrixWorld(true);
+        anatomy.snapNervesToGlbSurface(result.mappedOrgans.stomach);
+      }
 
       const idx = modelEntries.findIndex((m) => m.id === id);
       const entry: AnatomyModelEntry = {

@@ -336,18 +336,18 @@ export const LeftControlRail: React.FC<LeftControlRailProps> = ({
             </Slider>
             {physicsFeedback.cryoEsophagusCapped && (
               <p className="text-[10px] text-warning leading-tight">
-                Advance past cardia (GEJ) for full 40×24 mm inflation
+                Advance past cardia (GEJ) for full 54×26 mm inflation
               </p>
             )}
           </div>
 
-          {/* Unboxed Anchor & 4x4 Alignment Readout */}
+          {/* Unboxed Anchor & 3.8x3.8 Alignment Readout */}
           <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px]">
             <span className={`truncate ${anchorStatusMeta.cls}`}>
               {anchorStatusMeta.label}
             </span>
             <span className="font-mono tabular-nums text-muted shrink-0">
-              4×4 align {physicsFeedback.ablationLineAlignmentPct}%
+              3.8×3.8 align {physicsFeedback.ablationLineAlignmentPct}%
             </span>
           </div>
 
@@ -375,9 +375,9 @@ export const LeftControlRail: React.FC<LeftControlRailProps> = ({
               <Disclosure.Body className="pt-2 pb-1 space-y-3">
                 {(
                   [
-                    { label: 'L / R (X)', idx: 0, min: 45, max: 145 },
-                    { label: 'Sup / Inf (Y)', idx: 1, min: 75, max: 205 },
-                    { label: 'Ant / Post (Z)', idx: 2, min: 55, max: 135 },
+                    { label: 'L / R (X)', idx: 0, min: 65, max: 175 },
+                    { label: 'Sup / Inf (Y)', idx: 1, min: 75, max: 210 },
+                    { label: 'Ant / Post (Z)', idx: 2, min: 35, max: 135 },
                   ] as const
                 ).map((axis) => (
                   <Slider

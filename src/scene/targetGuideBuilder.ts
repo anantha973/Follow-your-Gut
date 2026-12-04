@@ -59,7 +59,7 @@ export function buildCardiaFundusTargetGuide(): TargetGuideHandles {
 
   const frame = computeCardiaFundusTargetFrame(0);
 
-  // 1. 4 cm Fundus & 4 cm Cardia Measurement Brackets
+  // 1. 3.8 cm Fundus & 3.8 cm Cardia Measurement Brackets
   const bracketMat = new THREE.LineBasicMaterial({
     color: '#E2E8F0',
     transparent: true,
@@ -68,8 +68,8 @@ export function buildCardiaFundusTargetGuide(): TargetGuideHandles {
   });
   mats.push(bracketMat);
 
-  const fundusOutward = new THREE.Vector3(0.22, 0.92, 0.32).normalize();
-  const cardiaOutward = new THREE.Vector3(-0.88, -0.25, 0.4).normalize();
+  const fundusOutward = new THREE.Vector3(0.16, 0.90, 0.40).normalize();
+  const cardiaOutward = new THREE.Vector3(-0.78, -0.32, 0.54).normalize();
 
   const fundusBracketGeo = buildBracketLineGeometry(
     frame.fundusArcPoints,
@@ -91,7 +91,7 @@ export function buildCardiaFundusTargetGuide(): TargetGuideHandles {
   cardiaBracketLine.renderOrder = 16;
   root.add(fundusBracketLine, cardiaBracketLine);
 
-  // 2. Oblique Imaginary Ablation Line (connecting the 4 cm fundus & 4 cm cardia landmarks)
+  // 2. Oblique 3.8 × 3.8 cm Ablation Line (connecting P1_Fundus & P2_Cardia) + Equatorial Ring
   const ablationLineGeo = new THREE.BufferGeometry().setFromPoints([
     frame.ablationLineCardiaEnd,
     frame.ablationLineFundusEnd,
@@ -113,8 +113,25 @@ export function buildCardiaFundusTargetGuide(): TargetGuideHandles {
   ablationLine.renderOrder = 17;
   root.add(ablationLine);
 
-  // 3. Landmark Anchor Dots (GEJ, 4 cm Fundus point, 4 cm Cardia point)
-  const dotGeo = new THREE.SphereGeometry(1.45, 12, 10);
+  const bandRingPoints = [...frame.ablationBandPoints, frame.ablationBandPoints[0]];
+  const bandRingGeo = new THREE.BufferGeometry().setFromPoints(bandRingPoints);
+  geos.push(bandRingGeo);
+  const bandRingMat = new THREE.LineDashedMaterial({
+    color: '#38BDF8',
+    dashSize: 3.0,
+    gapSize: 2.2,
+    transparent: true,
+    opacity: 0.65,
+    depthTest: false,
+  });
+  mats.push(bandRingMat);
+  const bandRing = new THREE.Line(bandRingGeo, bandRingMat);
+  bandRing.computeLineDistances();
+  bandRing.renderOrder = 16;
+  root.add(bandRing);
+
+  // 3. Landmark Anchor Dots (Angle of His / GEJ, 3.8 cm Fundus P1, 3.8 cm Cardia P2)
+  const dotGeo = new THREE.SphereGeometry(1.55, 12, 10);
   geos.push(dotGeo);
   const dotMat = new THREE.MeshBasicMaterial({
     color: '#F8FAFC',
@@ -123,6 +140,7 @@ export function buildCardiaFundusTargetGuide(): TargetGuideHandles {
   mats.push(dotMat);
 
   const dotPositions = [
+    frame.angleOfHis,
     frame.gejPoint,
     frame.ablationLineFundusEnd,
     frame.ablationLineCardiaEnd,
@@ -135,15 +153,17 @@ export function buildCardiaFundusTargetGuide(): TargetGuideHandles {
   }
 
   // Midpoint anchors for 2D screen-space dimension labels
-  const baseFundusMid = frame.fundusArcPoints[8]
+  const fundusMidIdx = Math.floor(frame.fundusArcPoints.length / 2);
+  const cardiaMidIdx = Math.floor(frame.cardiaArcPoints.length / 2);
+  const baseFundusMid = frame.fundusArcPoints[fundusMidIdx]
     .clone()
     .addScaledVector(fundusOutward, 11.5);
-  const baseCardiaMid = frame.cardiaArcPoints[8]
+  const baseCardiaMid = frame.cardiaArcPoints[cardiaMidIdx]
     .clone()
     .addScaledVector(cardiaOutward, 11.5);
   const baseAblationMid = frame.planeCenter
     .clone()
-    .add(new THREE.Vector3(0, 0, 16));
+    .add(new THREE.Vector3(6, 4, 24));
 
   let currentHiatalShift = 0;
 

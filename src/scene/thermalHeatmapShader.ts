@@ -34,6 +34,10 @@ export interface ThermalAndBioShaderOptions {
   bioSpec?: BioTissueSpec;
   /** World-per-local scale multiplier so 3D tissue features stay in millimeter scale */
   coordScale?: number;
+  /** True for the gastric/esophageal wall: renders timer-ramped icy frost glow near balloon */
+  isStomachWall?: boolean;
+  /** Smoothly ghost lower small-bowel coils (Y < 48 mm) & upper thoracic esophagus (Y > 224 mm) */
+  ghostLowerBowel?: boolean;
 }
 
 /**
@@ -41,8 +45,8 @@ export interface ThermalAndBioShaderOptions {
  * 1) 3D object-space procedural biological tissue shading (parenchymal mottling,
  *    acinar lobules, sub-serosal capillaries, dFdx/dFdy normal perturbation,
  *    roughness modulation, and Fresnel subsurface-like scatter — zero UV dependency), and
- * 2) Localized per-pixel thermal proximity heatmap + solid CT cross-section
- *    back-face & cut-rim shading
+ * 2) Localized per-pixel thermal proximity heatmap + gastric wall icy frost glow +
+ *    solid CT cross-section back-face & cut-rim shading
  * directly into any MeshStandardMaterial or MeshPhysicalMaterial via `onBeforeCompile`.
  */
 export function attachThermalHeatmapToMaterial(
@@ -60,7 +64,16 @@ export function attachThermalHeatmapToMaterial(
   const bioVeinColor = new THREE.Color(bio?.veinHex ?? '#3A1114');
   const bioSssColor = new THREE.Color(bio?.sssHex ?? '#C94A44');
 
-  const cacheKey = `blizzard_bio_thermal_${options.applyHeatmap ? (options.isTargetNerve ? 'target' : 'offtarget') : 'cutonly'}`;
+  const modeTag = options.isStomachWall
+    ? options.ghostLowerBowel
+      ? 'stomach_ghost'
+      : 'stomach'
+    : options.applyHeatmap
+      ? options.isTargetNerve
+        ? 'target'
+        : 'offtarget'
+      : 'cutonly';
+  const cacheKey = `blizzard_bio_thermal_${modeTag}`;
 
   mat.userData.__blizzardThermalPatched = true;
   mat.customProgramCacheKey = () => cacheKey;
@@ -82,6 +95,8 @@ export function attachThermalHeatmapToMaterial(
     shader.uniforms.uSolidCutColor = { value: solidCutColor };
     shader.uniforms.uIsTargetNerve = { value: options.isTargetNerve ? 1.0 : 0.0 };
     shader.uniforms.uApplyHeatmap = { value: options.applyHeatmap ? 1.0 : 0.0 };
+    shader.uniforms.uIsStomachWall = { value: options.isStomachWall ? 1.0 : 0.0 };
+    shader.uniforms.uGhostLowerBowel = { value: options.ghostLowerBowel ? 1.0 : 0.0 };
 
     // Biological 3D procedural tissue uniforms
     shader.uniforms.uBioProfile = { value: bio ? bio.profile : 0.0 };
@@ -122,6 +137,8 @@ export function attachThermalHeatmapToMaterial(
       uniform vec3 uSolidCutColor;
       uniform float uIsTargetNerve;
       uniform float uApplyHeatmap;
+      uniform float uIsStomachWall;
+      uniform float uGhostLowerBowel;
 
       uniform float uBioProfile;
       uniform float uBioScale;
@@ -290,6 +307,13 @@ export function attachThermalHeatmapToMaterial(
       '#include <color_fragment>',
       `
       #include <color_fragment>
+      if (uIsStomachWall > 0.5 && uGhostLowerBowel > 0.5) {
+        float bowelFade = smoothstep(34.0, 52.0, vThermalWorldPos.y);
+        float esophTopFade = 1.0 - smoothstep(214.0, 244.0, vThermalWorldPos.y);
+        float giRegionMask = bowelFade * esophTopFade;
+        diffuseColor.a *= giRegionMask;
+        if (diffuseColor.a < 0.012) discard;
+      }
       float bioMottle = 0.0;
       float bioVein = 0.0;
       float bioHeight = 0.0;
@@ -356,20 +380,38 @@ export function attachThermalHeatmapToMaterial(
         totalEmissiveRadiance += vec3(0.22, 0.74, 0.97) * rimBand * 0.55;
       }
 
+      // Timer-ramped cyan/ice-white frost glow on the real gastric wall near the cryo-balloon
+      if (uIsStomachWall > 0.5 && uCryoActive > 0.01) {
+        float dWall = blizzardEllipsoidDistMm(vThermalWorldPos);
+        float crystal = bioNoise3(vThermalWorldPos * 0.45) * 0.55 + bioNoise3(vThermalWorldPos * 1.15) * 0.45;
+        float frostRadius = 4.5 + uCryoActive * 11.5;
+        float frostCore = (1.0 - smoothstep(0.0, max(3.2, frostRadius * 0.52), dWall)) * uCryoActive;
+        float frostHalo = (1.0 - smoothstep(1.0, frostRadius + crystal * 3.5, dWall)) * uCryoActive;
+        vec3 iceCyan = vec3(0.22, 0.78, 0.98);
+        vec3 iceWhite = vec3(0.88, 0.97, 1.0);
+        vec3 frostCol = mix(iceCyan, iceWhite, clamp(frostCore * 0.72 + crystal * 0.35, 0.0, 1.0));
+        float frostBlend = clamp(frostHalo * 0.75 + frostCore * 0.45, 0.0, 0.92);
+        diffuseColor.rgb = mix(diffuseColor.rgb, frostCol, frostBlend);
+        diffuseColor.a = clamp(diffuseColor.a + frostHalo * 0.34, 0.0, 0.86);
+        totalEmissiveRadiance += frostCol * (frostCore * 0.72 + frostHalo * 0.34);
+      }
+
       // Localized per-pixel thermal surface footprint
-      if (uHeatmapEnabled > 0.5 && uApplyHeatmap > 0.5) {
+      if (uHeatmapEnabled > 0.5 && uApplyHeatmap > 0.5 && uIsStomachWall < 0.5) {
         float rawDist = blizzardEllipsoidDistMm(vThermalWorldPos);
         float dEff = uIsTargetNerve > 0.5 ? rawDist : max(0.0, rawDist + uWallBufferMm);
 
         if (uIsTargetNerve > 0.5) {
-          // Therapeutic vagal ablation footprint (cryo-cyan inside -20 °C, soft ice-blue to 0 °C)
-          float ablateRadius = max(uIsoRadii.y, 0.1);
-          float coolRadius = max(uIsoRadii.z + 2.5, 4.0);
-          float ablateMix = (1.0 - smoothstep(ablateRadius * 0.65, ablateRadius + 1.4, dEff)) * uCryoActive;
-          float coolMix = (1.0 - smoothstep(ablateRadius, coolRadius, dEff)) * uCryoActive * 0.55;
-          vec3 cryoCyan = vec3(0.18, 0.82, 1.0);
-          diffuseColor.rgb = mix(diffuseColor.rgb, cryoCyan, clamp(ablateMix * 0.85 + coolMix * 0.4, 0.0, 0.92));
-          totalEmissiveRadiance += cryoCyan * (ablateMix * 0.88 + coolMix * 0.25);
+          // Therapeutic vagal frost/ablation footprint (crisp cyan-white frost inside -20 °C, soft ice-blue to 0 °C)
+          float ablateRadius = max(uIsoRadii.y + 1.5, 4.5);
+          float coolRadius = max(uIsoRadii.z + 5.5, 11.0);
+          float ablateMix = (1.0 - smoothstep(ablateRadius * 0.55, ablateRadius + 2.2, dEff)) * uCryoActive;
+          float coolMix = (1.0 - smoothstep(ablateRadius * 0.8, coolRadius, dEff)) * uCryoActive * 0.62;
+          vec3 cryoCyan = vec3(0.20, 0.84, 1.0);
+          vec3 cryoIce = vec3(0.84, 0.96, 1.0);
+          vec3 nerveFrost = mix(cryoCyan, cryoIce, ablateMix * 0.55);
+          diffuseColor.rgb = mix(diffuseColor.rgb, nerveFrost, clamp(ablateMix * 0.90 + coolMix * 0.48, 0.0, 0.95));
+          totalEmissiveRadiance += nerveFrost * (ablateMix * 0.95 + coolMix * 0.32);
         } else {
           // Off-target collateral risk footprint: Crimson inside 0 °C iceball / < 3.5 mm -> Amber caution -> native tissue
           float dangerRadius = max(uIsoRadii.z * uCryoActive, 3.2);

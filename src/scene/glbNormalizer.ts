@@ -22,6 +22,7 @@ export interface NormalizedGlbAbdomenResult {
   mappedNodeNames: string[];
   applyLiverEnlargement: (factor: number) => void;
   applySpleenMedialShift: (shiftMm: number) => void;
+  applyHiatalShift: (shiftMm: number) => void;
   dispose: () => void;
 }
 
@@ -258,7 +259,11 @@ function normalizeAbdomenSceneGraph(
         }
       }
 
-      if (matchedOrgan !== 'stomach' && matchedOrgan !== 'heart') {
+      if (matchedOrgan === 'stomach') {
+        mesh.castShadow = false;
+        mesh.receiveShadow = false;
+        mesh.renderOrder = 3;
+      } else if (matchedOrgan !== 'heart') {
         mesh.castShadow = true;
         mesh.receiveShadow = true;
       }
@@ -285,12 +290,16 @@ function normalizeAbdomenSceneGraph(
         bioSpec = ADRENAL_BIO_SPEC;
       }
 
+      const isGlbStomach = matchedOrgan === 'stomach';
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       const upgradedMats = mats.map((origMat) => {
         if (!origMat) return origMat;
         const stdOrig = origMat as THREE.MeshStandardMaterial;
-        const origOpacity =
-          typeof stdOrig.opacity === 'number' && stdOrig.transparent ? stdOrig.opacity : 1;
+        const origOpacity = isGlbStomach
+          ? 0.34
+          : typeof stdOrig.opacity === 'number' && stdOrig.transparent
+            ? stdOrig.opacity
+            : 1;
 
         let nextMat: THREE.MeshPhysicalMaterial;
         if (bioSpec) {
@@ -330,6 +339,8 @@ function normalizeAbdomenSceneGraph(
             ((matchedOrgan && ORGAN_SOLID_CUT_HEX[matchedOrgan]) || '#64748B'),
           bioSpec,
           coordScale,
+          isStomachWall: isGlbStomach,
+          ghostLowerBowel: isGlbStomach,
         });
 
         origMat.dispose();
@@ -338,6 +349,123 @@ function normalizeAbdomenSceneGraph(
       mesh.material = Array.isArray(mesh.material) ? upgradedMats : upgradedMats[0];
     }
   });
+
+  // ---------------------------------------------------------------------------
+  // One-Time Load-Time Vascular De-Collision for Artery_2 vs. Proximal Stomach
+  // In the untouched UMCG GLB, ~360 vertices of Artery_2 dip up to 11.8 mm into
+  // the proximal gastric roof. Gently push only those local vertices outward to
+  // +3.5 mm outside the real GLB gastric serosa without altering the GLB file.
+  // ---------------------------------------------------------------------------
+  {
+    const stomachMeshes: THREE.Mesh[] = [];
+    for (const node of mappedOrgans.stomach ?? []) {
+      node.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) stomachMeshes.push(o as THREE.Mesh);
+      });
+    }
+
+    const artery2Meshes: THREE.Mesh[] = [];
+    for (const node of mappedOrgans.vessels ?? []) {
+      node.traverse((o) => {
+        if (
+          (o as THREE.Mesh).isMesh &&
+          (/^Artery_2/i.test(o.name) || /^Artery_2/i.test(o.parent?.name ?? ''))
+        ) {
+          artery2Meshes.push(o as THREE.Mesh);
+        }
+      });
+    }
+
+    if (stomachMeshes.length > 0 && artery2Meshes.length > 0) {
+      normalizedRoot.updateMatrixWorld(true);
+
+      // Temporarily render stomach DoubleSide for outward radial raycast from chamber center
+      const prevSides: Array<{ mat: THREE.Material; side: THREE.Side }> = [];
+      for (const sm of stomachMeshes) {
+        const smats = Array.isArray(sm.material) ? sm.material : [sm.material];
+        for (const m of smats) {
+          if (m) {
+            prevSides.push({ mat: m, side: m.side });
+            m.side = THREE.DoubleSide;
+          }
+        }
+      }
+
+      const raycaster = new THREE.Raycaster();
+      const chamberCenter = new THREE.Vector3(135, 129, 82);
+      const wPt = new THREE.Vector3();
+      const dir = new THREE.Vector3();
+      const invWorld = new THREE.Matrix4();
+      const SEROSA_CLEARANCE_MM = 3.5;
+
+      for (const aMesh of artery2Meshes) {
+        aMesh.updateMatrixWorld(true);
+        invWorld.copy(aMesh.matrixWorld).invert();
+        const posAttr = aMesh.geometry?.getAttribute('position') as
+          | THREE.BufferAttribute
+          | undefined;
+        if (!posAttr) continue;
+
+        let modified = false;
+        for (let i = 0; i < posAttr.count; i++) {
+          wPt
+            .set(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i))
+            .applyMatrix4(aMesh.matrixWorld);
+
+          // Restrict to proximal stomach / fundus bounding zone
+          if (
+            wPt.x < 90 ||
+            wPt.x > 178 ||
+            wPt.y < 100 ||
+            wPt.y > 172 ||
+            wPt.z < 48 ||
+            wPt.z > 126
+          ) {
+            continue;
+          }
+
+          dir.subVectors(wPt, chamberCenter);
+          const distFromCenter = dir.length();
+          if (distFromCenter < 1e-4) continue;
+          dir.divideScalar(distFromCenter);
+
+          raycaster.set(chamberCenter, dir);
+          raycaster.near = 0.5;
+          raycaster.far = 82;
+          const hits = raycaster.intersectObjects(stomachMeshes, false);
+          if (hits.length === 0) continue;
+
+          // Pick outermost proximal-stomach wall hit along this ray
+          let wallDist = -1;
+          for (const h of hits) {
+            if (h.point.y >= 78 && h.distance > wallDist) {
+              wallDist = h.distance;
+            }
+          }
+          if (wallDist < 0) continue;
+
+          const minAllowedDist = wallDist + SEROSA_CLEARANCE_MM;
+          if (distFromCenter < minAllowedDist) {
+            wPt.copy(chamberCenter).addScaledVector(dir, minAllowedDist);
+            wPt.applyMatrix4(invWorld);
+            posAttr.setXYZ(i, wPt.x, wPt.y, wPt.z);
+            modified = true;
+          }
+        }
+
+        if (modified) {
+          posAttr.needsUpdate = true;
+          aMesh.geometry.computeVertexNormals();
+          aMesh.geometry.computeBoundingBox();
+          aMesh.geometry.computeBoundingSphere();
+        }
+      }
+
+      for (const entry of prevSides) {
+        entry.mat.side = entry.side;
+      }
+    }
+  }
 
   // ---------------------------------------------------------------------------
   // Real-Asset Vertex-Level Left Liver Lobe Morph (Hepatomegaly)
@@ -485,6 +613,30 @@ function normalizeAbdomenSceneGraph(
     }
   };
 
+  // Real-Asset Hiatal Hernia Cranial Shift (+Y on GI mesh)
+  const stomachBasePositions = new Map<THREE.Object3D, THREE.Vector3>();
+  const applyHiatalShift = (shiftMm: number) => {
+    const stomachNodes = mappedOrgans.stomach;
+    if (!stomachNodes) return;
+    for (const node of stomachNodes) {
+      if (!stomachBasePositions.has(node)) {
+        stomachBasePositions.set(node, node.position.clone());
+      }
+      const base = stomachBasePositions.get(node)!;
+      if (node.parent) {
+        node.parent.updateMatrixWorld(true);
+        const invParentRot = new THREE.Matrix3().setFromMatrix4(
+          node.parent.matrixWorld.clone().invert(),
+        );
+        const localShift = new THREE.Vector3(0, shiftMm, 0).applyMatrix3(invParentRot);
+        node.position.copy(base).add(localShift);
+      } else {
+        node.position.set(base.x, base.y + shiftMm, base.z);
+      }
+      node.updateMatrixWorld(true);
+    }
+  };
+
   const dispose = () => {
     gltfScene.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
@@ -502,6 +654,7 @@ function normalizeAbdomenSceneGraph(
     mappedNodeNames,
     applyLiverEnlargement,
     applySpleenMedialShift,
+    applyHiatalShift,
     dispose,
   };
 }

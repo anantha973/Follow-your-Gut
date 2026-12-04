@@ -20,7 +20,7 @@ import {
  * World coordinate system matches `abdomen_anatomy.glb` (`Object_63 / frame_0`)
  * where 1 Three.js unit = 1 mm, Y-up, +X = anatomical Left, +Z = Anterior.
  */
-export const UPPER_ABDOMEN_FOCUS = new THREE.Vector3(96, 128, 90);
+export const UPPER_ABDOMEN_FOCUS = new THREE.Vector3(118, 128, 86);
 
 export const DEFAULT_CALIBRATION: CustomAssetCalibration = {
   offsetMm: [0, 0, 0],
@@ -29,8 +29,8 @@ export const DEFAULT_CALIBRATION: CustomAssetCalibration = {
 };
 
 /**
- * Oblique proximal cardia–fundus ablation band curve calibrated to the 4 cm × 4 cm
- * cardia/fundus measurement plane (where the 40 × 24 mm oblate cryo-balloon equator lies).
+ * Oblique proximal cardia–fundus ablation band curve calibrated to the real GLB 3.8 cm × 3.8 cm
+ * cardia/fundus oblique plane (where the 54 × 26 mm oblate cryo-balloon equator lies).
  */
 export const ABLATION_BAND_POINTS: THREE.Vector3[] =
   computeCardiaFundusTargetFrame(0).ablationBandPoints;
@@ -162,7 +162,7 @@ export const PROCEDURE_WALKTHROUGH_STEPS: ProcedureWalkthroughStep[] = [
     shortTitle: '2. Anchor GEJ',
     title: 'Step 2 · Inflate Proximal Cardia Anchoring Balloon',
     narration:
-      'Advance past the GEJ and inflate the proximal 22 × 18 mm oval anchoring balloon against the inner stomach entrance to lock catheter depth.',
+      'Advance past the GEJ and inflate the proximal 15 × 14 mm oval anchoring balloon against the real GLB esophageal-cardia junction to lock catheter depth.',
     catheter: {
       ...sampleCatheterPoseOnPath(OPTIMAL_ANCHORED_PROGRESS, 0),
       pathProgress: OPTIMAL_ANCHORED_PROGRESS,
@@ -180,10 +180,10 @@ export const PROCEDURE_WALKTHROUGH_STEPS: ProcedureWalkthroughStep[] = [
   },
   {
     index: 2,
-    shortTitle: '3. Inflate 4×4',
-    title: 'Step 3 · Deploy 40 × 24 mm Oblate Cryo-Balloon',
+    shortTitle: '3. Inflate 54mm',
+    title: 'Step 3 · Deploy 54 × 26 mm Oblate Cryo-Balloon',
     narration:
-      'With the cardia anchor seated, inflate the distal 40 × 24 mm oblate balloon so its 40 mm equatorial rim lies directly on the oblique 4 × 4 cm ablation line.',
+      'With the cardia anchor seated, inflate the distal 54 × 26 mm oblate cryo-balloon so its 54 mm equatorial rim seats cleanly along the 3.8 × 3.8 cm oblique plane inside the 1:1 GLB stomach.',
     catheter: {
       ...sampleCatheterPoseOnPath(OPTIMAL_ANCHORED_PROGRESS, 0),
       pathProgress: OPTIMAL_ANCHORED_PROGRESS,
@@ -227,8 +227,8 @@ export const PROCEDURE_WALKTHROUGH_STEPS: ProcedureWalkthroughStep[] = [
     narration:
       'Extend freeze to 360 s (6 mm = -6.8 °C) with enlarged left liver lobe in Axial CT view to inspect the rotated oblate cross-section and hepatic proximity.',
     catheter: {
-      ...sampleCatheterPoseOnPath(0.6, 0),
-      pathProgress: 0.6,
+      ...sampleCatheterPoseOnPath(OPTIMAL_ANCHORED_PROGRESS, 0),
+      pathProgress: OPTIMAL_ANCHORED_PROGRESS,
       anchorInflationPct: 100,
       inflationPct: 100,
       freezeTimeSec: 360,
@@ -238,7 +238,7 @@ export const PROCEDURE_WALKTHROUGH_STEPS: ProcedureWalkthroughStep[] = [
     cohortId: 'hepatomegaly',
     cameraPreset: 'axial',
     sliceAxis: 'axial',
-    slicePositionMm: 124,
+    slicePositionMm: 129,
     showTargetGuide: false,
   },
 ];
@@ -384,7 +384,7 @@ export const INITIAL_ORGAN_CONTROLS: Record<OrganId, OrganControlState> = {
     opacity: 0.34,
     colorHex: '#D88C84',
     source: 'procedural',
-    clinicalNote: 'Translucent anatomical envelope revealing internal 4 cm × 4 cm balloon placement.',
+    clinicalNote: 'Translucent 1:1 GLB anatomical envelope revealing internal 3.8 × 3.8 cm balloon placement.',
     expectedRangeMm: 'Lumen',
   },
   vessels: {
@@ -446,7 +446,7 @@ export const CLINICAL_PRESETS: ClinicalPreset[] = [
     id: 'optimal_180s',
     label: 'Optimal Target (180 s)',
     description:
-      'Proximal anchor fixed at cardia; 40 × 24 mm oblate cryo-balloon aligned along 4 × 4 cm vagal line.',
+      'Proximal 15 × 14 mm anchor seated at GEJ; 54 × 26 mm oblate cryo-balloon aligned along 3.8 × 3.8 cm oblique plane.',
     catheter: {
       ...sampleCatheterPoseOnPath(OPTIMAL_ANCHORED_PROGRESS, 0),
       pathProgress: OPTIMAL_ANCHORED_PROGRESS,
@@ -499,8 +499,8 @@ export const CLINICAL_PRESETS: ClinicalPreset[] = [
     description:
       'Hepatomegaly extending the left hepatic lobe across the anterior fundus into ≤ 50 mm risk zone.',
     catheter: {
-      ...sampleCatheterPoseOnPath(0.6, 0),
-      pathProgress: 0.6,
+      ...sampleCatheterPoseOnPath(OPTIMAL_ANCHORED_PROGRESS, 0),
+      pathProgress: OPTIMAL_ANCHORED_PROGRESS,
       anchorInflationPct: 100,
       inflationPct: 100,
       freezeTimeSec: 210,

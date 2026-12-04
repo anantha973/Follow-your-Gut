@@ -325,12 +325,12 @@ function createCompliantBalloonMesh(
 
 /**
  * Multi-part procedural Dual-Balloon Sedivention Blizzard Cryocatheter:
- *  1. Distal 40 x 24 mm oblate ellipsoid cryo-balloon (equatorial 40 mm diameter perpendicular to shaft)
- *  2. 12 mm rigid inter-balloon shaft bridge with radiopaque titanium marker bands
- *  3. Proximal 22 x 18 mm oval-oblate cardia-anchoring balloon (seats against inner stomach entrance)
+ *  1. Distal 54 x 26 mm oblate ellipsoid cryo-balloon (equatorial 54 mm diameter perpendicular to shaft)
+ *  2. Rigid inter-balloon shaft bridge with radiopaque titanium marker bands
+ *  3. Proximal 15 x 14 mm oval-oblate cardia-anchoring balloon (seats against real GLB GEJ throat)
  *  4. Internal cryogen diffuser lumen & cooling spray micro-ports
  *  5. Atraumatic rounded distal polymer tip cap
- *  6. Dynamic oblate thermal isotherm shells (-40 C, -20 C, 0 C)
+ *  6. Timer-ramped glowing frost contact ring around cryo-balloon equator + oblate isotherm shells
  *  7. Lumen-bounded flexible braided endoscopic shaft with 10 mm depth bands
  */
 export function buildBlizzardCryocatheter(
@@ -386,8 +386,8 @@ export function buildBlizzardCryocatheter(
   // 1. FLUSH RADIOPAQUE MARKER BANDS (seated on the continuous flexible shaft)
   // -------------------------------------------------------------------------
   for (const cfg of [
-    { y: -12.1, mat: platinumBandMat },
-    { y: 12.1, mat: markerBandMat },
+    { y: -13.1, mat: platinumBandMat },
+    { y: 13.1, mat: markerBandMat },
   ]) {
     const band = new THREE.Mesh(
       trackGeo(new THREE.TorusGeometry(2.64, 0.22, 8, 24)),
@@ -399,8 +399,8 @@ export function buildBlizzardCryocatheter(
   }
 
   for (const cfg of [
-    { y: -9.1, mat: markerBandMat },
-    { y: 9.1, mat: platinumBandMat },
+    { y: -7.1, mat: markerBandMat },
+    { y: 7.1, mat: platinumBandMat },
   ]) {
     const band = new THREE.Mesh(
       trackGeo(new THREE.TorusGeometry(2.64, 0.22, 8, 24)),
@@ -412,7 +412,7 @@ export function buildBlizzardCryocatheter(
   }
 
   // -------------------------------------------------------------------------
-  // 2. INTERNAL CRYOGEN DIFFUSER NOZZLES (inside distal 40x24 mm cryo-balloon)
+  // 2. INTERNAL CRYOGEN DIFFUSER NOZZLES (inside distal 54x26 mm cryo-balloon)
   // -------------------------------------------------------------------------
   const diffuserPortMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -451,8 +451,8 @@ export function buildBlizzardCryocatheter(
   proceduralParts.add(distalTip);
 
   // -------------------------------------------------------------------------
-  // 4. DISTAL OBLATE ELLIPSOID CRYO-BALLOON (40 mm diameter x 24 mm height)
-  //    Longer 40 mm equatorial diameter is perpendicular to the catheter shaft!
+  // 4. DISTAL OBLATE ELLIPSOID CRYO-BALLOON (54 mm diameter x 26 mm height)
+  //    Longer 54 mm equatorial diameter is perpendicular to the catheter shaft!
   // -------------------------------------------------------------------------
   const frostBump = materials.createFrostBumpTexture();
   const cryoBalloonMat = trackMat(
@@ -479,9 +479,43 @@ export function buildBlizzardCryocatheter(
   cryoBalloon.mesh.renderOrder = 6;
   proceduralParts.add(cryoBalloon.mesh);
 
+  // Glowing frost contact ring around the 54 mm equatorial rim (ramps smoothly with freeze timer)
+  const frostRingGeo = trackGeo(new THREE.TorusGeometry(1, 0.042, 14, 64));
+  const frostRingMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: '#BAE6FD',
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }),
+  );
+  const frostContactRing = new THREE.Mesh(frostRingGeo, frostRingMat);
+  frostContactRing.name = 'FrostWallContactRing';
+  frostContactRing.rotation.x = Math.PI / 2;
+  frostContactRing.renderOrder = 7;
+  frostContactRing.visible = false;
+  proceduralParts.add(frostContactRing);
+
+  const frostRingCoreGeo = trackGeo(new THREE.TorusGeometry(1, 0.018, 12, 64));
+  const frostRingCoreMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: '#F0F9FF',
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }),
+  );
+  const frostContactCore = new THREE.Mesh(frostRingCoreGeo, frostRingCoreMat);
+  frostContactCore.rotation.x = Math.PI / 2;
+  frostContactCore.renderOrder = 7;
+  frostContactCore.visible = false;
+  proceduralParts.add(frostContactCore);
+
   // -------------------------------------------------------------------------
-  // 5. PROXIMAL CARDIA-ANCHORING BALLOON (22 mm diameter x 18 mm height)
-  //    Oval-oblate ellipsoid (less flat than main balloon), warm-silicone tint
+  // 5. PROXIMAL CARDIA-ANCHORING BALLOON (15 mm diameter x 14 mm height)
+  //    Oval-oblate ellipsoid sized to real GLB GEJ throat, warm-silicone tint
   //    to visually distinguish mechanical GEJ anchor from cryo-ablation balloon
   // -------------------------------------------------------------------------
   const anchorBalloonMat = trackMat(
@@ -610,12 +644,26 @@ export function buildBlizzardCryocatheter(
     anchorBalloonMat.color.copy(isAnchored ? _colorAnchorLocked : _colorAnchorIdle);
     anchorBalloonMat.emissiveIntensity = isAnchored ? 0.22 : 0.1;
 
-    // 4. Visual frost intensification as freeze advances 0 -> 360 s
+    // 4. Visual frost intensification + glowing wall-contact ring as freeze advances 0 -> 360 s
     const effCryoPct = solved.feedback.cryoEffectiveInflationPct;
     const freezeFactor = THREE.MathUtils.clamp(freezeTimeSec / 180, 0, 1);
+    const frostRamp = THREE.MathUtils.clamp(freezeTimeSec / 90, 0, 1);
     cryoBalloonMat.color.copy(_colorCool).lerp(_colorFrost, freezeFactor * 0.65);
-    cryoBalloonMat.emissiveIntensity = 0.16 + freezeFactor * 0.42;
+    cryoBalloonMat.emissiveIntensity = 0.16 + freezeFactor * 0.46;
     diffuserPortMat.emissiveIntensity = 0.3 + freezeFactor * 0.95;
+
+    const showFrostRing = effCryoPct >= 40 && freezeTimeSec > 1;
+    frostContactRing.visible = showFrostRing;
+    frostContactCore.visible = showFrostRing;
+    if (showFrostRing) {
+      const rx = axes.x + 0.35 + frostRamp * 0.45;
+      const rz = axes.z + 0.35 + frostRamp * 0.45;
+      const bandZ = 1 + frostRamp * 1.4;
+      frostContactRing.scale.set(rx, rz, bandZ);
+      frostContactCore.scale.set(axes.x + 0.25, axes.z + 0.25, 1 + frostRamp * 0.6);
+      frostRingMat.opacity = 0.14 + frostRamp * 0.56;
+      frostRingCoreMat.opacity = 0.12 + frostRamp * 0.62;
+    }
 
     // 5. Concentric oblate thermal isotherm shells
     const showIso = showIsotherms && effCryoPct >= 15 && freezeTimeSec > 2;
