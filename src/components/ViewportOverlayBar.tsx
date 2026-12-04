@@ -96,16 +96,16 @@ export const ViewportOverlayBar: React.FC<ViewportOverlayBarProps> = ({
             aria-label="3D surface proximity heatmap legend"
           >
             <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-              <span className="w-2 h-2 rounded-[2px] bg-danger" />
-              <span>Danger ≤ 3 mm / 0°C</span>
+              <span className="w-2 h-2 rounded-[2px]" style={{ backgroundColor: '#ed1f2e' }} />
+              <span>Coldest −40°C</span>
             </span>
             <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-              <span className="w-2 h-2 rounded-[2px] bg-warning" />
-              <span>Caution ≤ 12 mm</span>
+              <span className="w-2 h-2 rounded-[2px]" style={{ backgroundColor: '#29c7ab' }} />
+              <span>Cooling → 0°C</span>
             </span>
             <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-              <span className="w-2 h-2 rounded-[2px] bg-accent" />
-              <span>Target ≤ -20°C</span>
+              <span className="w-2 h-2 rounded-[2px] bg-neutral-400" />
+              <span>Baseline 34°C</span>
             </span>
           </div>
         </>

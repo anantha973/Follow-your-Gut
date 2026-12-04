@@ -791,7 +791,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       catheterHandles.updateState(
         c.inflationPct,
         isotherms,
-        propsRef.current.showIsotherms,
+        propsRef.current.showIsotherms && !propsRef.current.showHeatmap,
         c.freezeTimeSec,
       );
 
@@ -799,14 +799,8 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       _balloonRigidMat.compose(_balloonCenter, _balloonQuat, _unitScale);
       heatmapUniforms.uBalloonInvMat4.value.copy(_balloonRigidMat).invert();
       heatmapUniforms.uBalloonSemiAxes.value.copy(semiAxes);
-      heatmapUniforms.uIsoRadii.value.set(
-        isotherms.rNeg40C,
-        isotherms.rNeg20C,
-        isotherms.r0C,
-      );
-      heatmapUniforms.uCryoActive.value =
-        c.inflationPct >= 15 ? THREE.MathUtils.clamp(c.freezeTimeSec / 35, 0, 1) : 0;
-      heatmapUniforms.uWallBufferMm.value = cohort.wallThicknessOffsetMm;
+      heatmapUniforms.uFreezeTimeSec.value =
+        c.inflationPct >= 15 ? c.freezeTimeSec : 0;
       heatmapUniforms.uHeatmapEnabled.value = propsRef.current.showHeatmap ? 1 : 0;
 
       const balloonPose = {

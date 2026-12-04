@@ -4,10 +4,7 @@ import type { BioTissueSpec } from './biologicalMaterials';
 export interface ThermalHeatmapUniforms {
   uBalloonInvMat4: { value: THREE.Matrix4 };
   uBalloonSemiAxes: { value: THREE.Vector3 };
-  /** x = rNeg40C, y = rNeg20C, z = r0C (in mm outside balloon outer wall) */
-  uIsoRadii: { value: THREE.Vector3 };
-  uCryoActive: { value: number };
-  uWallBufferMm: { value: number };
+  uFreezeTimeSec: { value: number };
   uHeatmapEnabled: { value: number };
   uSliceActive: { value: number };
   /** Clipping plane normal (xyz) and constant (w) matching activeClippingPlane */
@@ -18,9 +15,7 @@ export function createThermalHeatmapUniforms(): ThermalHeatmapUniforms {
   return {
     uBalloonInvMat4: { value: new THREE.Matrix4() },
     uBalloonSemiAxes: { value: new THREE.Vector3(20, 20, 20) },
-    uIsoRadii: { value: new THREE.Vector3(0, 0, 0) },
-    uCryoActive: { value: 1 },
-    uWallBufferMm: { value: 0 },
+    uFreezeTimeSec: { value: 0 },
     uHeatmapEnabled: { value: 1 },
     uSliceActive: { value: 0 },
     uSlicePlaneVec: { value: new THREE.Vector4(0, -1, 0, 9999) },
@@ -60,7 +55,7 @@ export function attachThermalHeatmapToMaterial(
   const bioVeinColor = new THREE.Color(bio?.veinHex ?? '#3A1114');
   const bioSssColor = new THREE.Color(bio?.sssHex ?? '#C94A44');
 
-  const cacheKey = `blizzard_bio_thermal_${options.applyHeatmap ? (options.isTargetNerve ? 'target' : 'offtarget') : 'cutonly'}`;
+  const cacheKey = 'blizzard_bio_thermal_temperature';
 
   mat.userData.__blizzardThermalPatched = true;
   mat.customProgramCacheKey = () => cacheKey;
@@ -73,15 +68,11 @@ export function attachThermalHeatmapToMaterial(
 
     shader.uniforms.uBalloonInvMat4 = sharedUniforms.uBalloonInvMat4;
     shader.uniforms.uBalloonSemiAxes = sharedUniforms.uBalloonSemiAxes;
-    shader.uniforms.uIsoRadii = sharedUniforms.uIsoRadii;
-    shader.uniforms.uCryoActive = sharedUniforms.uCryoActive;
-    shader.uniforms.uWallBufferMm = sharedUniforms.uWallBufferMm;
+    shader.uniforms.uFreezeTimeSec = sharedUniforms.uFreezeTimeSec;
     shader.uniforms.uHeatmapEnabled = sharedUniforms.uHeatmapEnabled;
     shader.uniforms.uSliceActive = sharedUniforms.uSliceActive;
     shader.uniforms.uSlicePlaneVec = sharedUniforms.uSlicePlaneVec;
     shader.uniforms.uSolidCutColor = { value: solidCutColor };
-    shader.uniforms.uIsTargetNerve = { value: options.isTargetNerve ? 1.0 : 0.0 };
-    shader.uniforms.uApplyHeatmap = { value: options.applyHeatmap ? 1.0 : 0.0 };
 
     // Biological 3D procedural tissue uniforms
     shader.uniforms.uBioProfile = { value: bio ? bio.profile : 0.0 };
@@ -113,15 +104,11 @@ export function attachThermalHeatmapToMaterial(
 
       uniform mat4 uBalloonInvMat4;
       uniform vec3 uBalloonSemiAxes;
-      uniform vec3 uIsoRadii;
-      uniform float uCryoActive;
-      uniform float uWallBufferMm;
+      uniform float uFreezeTimeSec;
       uniform float uHeatmapEnabled;
       uniform float uSliceActive;
       uniform vec4 uSlicePlaneVec;
       uniform vec3 uSolidCutColor;
-      uniform float uIsTargetNerve;
-      uniform float uApplyHeatmap;
 
       uniform float uBioProfile;
       uniform float uBioScale;
@@ -274,13 +261,65 @@ export function attachThermalHeatmapToMaterial(
         return normalize(abs(fDet) * surfNorm - bumpScale * vGrad);
       }
 
-      float blizzardEllipsoidDistMm(vec3 worldPos) {
-        vec3 p = (uBalloonInvMat4 * vec4(worldPos, 1.0)).xyz;
-        vec3 r = max(uBalloonSemiAxes, vec3(0.5));
-        float k0 = length(p / r);
-        if (k0 <= 1.0) return 0.0;
-        float k1 = length(p / (r * r));
-        return max(0.0, k0 * (k0 - 1.0) / max(k1, 0.0001));
+      // Abramowitz-Stegun style complementary-error-function approximation
+      // used by heat_transfer_equation.ts.
+      float thermalErfc(float x) {
+        x = max(x, 0.0);
+        float t = 1.0 / (1.0 + 0.5 * x);
+        float p = 0.17087277;
+        p = -0.82215223 + t * p;
+        p = 1.48851587 + t * p;
+        p = -1.13520398 + t * p;
+        p = 0.27886807 + t * p;
+        p = -0.18628806 + t * p;
+        p = 0.09678418 + t * p;
+        p = 0.37409196 + t * p;
+        return t * exp(-x * x - 1.26551223 + t * (1.00002368 + t * p));
+      }
+
+      // Closest point on an ellipsoid for a point outside it. The Lagrange
+      // multiplier is solved by bisection, so every axis of the live balloon
+      // shape contributes to the tissue-to-surface distance.
+      float ellipsoidSurfaceDistanceMm(vec3 p, vec3 axes, out float surfaceRadiusMm) {
+        vec3 a = max(axes, vec3(0.5));
+        float normalizedRadius = dot(p / a, p / a);
+        if (normalizedRadius <= 1.0) {
+          surfaceRadiusMm = min(a.x, min(a.y, a.z));
+          return 0.0;
+        }
+
+        float lo = 0.0;
+        float hi = max(length(p) * max(a.x, max(a.y, a.z)), 1.0);
+        for (int i = 0; i < 18; i++) {
+          float lambda = 0.5 * (lo + hi);
+          vec3 q = (a * a * p) / (lambda + a * a);
+          float constraint = dot(q / a, q / a);
+          if (constraint > 1.0) lo = lambda;
+          else hi = lambda;
+        }
+
+        float lambda = 0.5 * (lo + hi);
+        vec3 surfacePoint = (a * a * p) / (lambda + a * a);
+        surfaceRadiusMm = max(length(surfacePoint), 0.5);
+        return length(p - surfacePoint);
+      }
+
+      float thermalTemperatureC(vec3 worldPos) {
+        vec3 balloonLocal = (uBalloonInvMat4 * vec4(worldPos, 1.0)).xyz;
+        // The source geometry is the current ellipsoid; use the local radius
+        // at its closest surface point in the model's geometric factor.
+        float timeSec = max(uFreezeTimeSec, 0.0);
+        // Before freezing starts, the source and surrounding tissue are both
+        // at baseline. Once time advances, the sphere surface is the -40 C
+        // boundary condition and tissue cooling diffuses outward from it.
+        if (timeSec <= 0.0) return 34.0;
+        float sphereRadiusMm = 0.5;
+        float distanceMm = ellipsoidSurfaceDistanceMm(balloonLocal, uBalloonSemiAxes, sphereRadiusMm);
+        if (distanceMm <= 0.0001) return -40.0;
+        float geometricFactor = sphereRadiusMm / (sphereRadiusMm + distanceMm);
+        float diffusionDistance = 2.0 * sqrt(0.10 * timeSec);
+        float thermalFactor = thermalErfc(distanceMm / diffusionDistance);
+        return 34.0 + (-40.0 - 34.0) * geometricFactor * thermalFactor;
       }
     `;
 
@@ -356,35 +395,42 @@ export function attachThermalHeatmapToMaterial(
         totalEmissiveRadiance += vec3(0.22, 0.74, 0.97) * rimBand * 0.55;
       }
 
-      // Localized per-pixel thermal surface footprint
-      if (uHeatmapEnabled > 0.5 && uApplyHeatmap > 0.5) {
-        float rawDist = blizzardEllipsoidDistMm(vThermalWorldPos);
-        float dEff = uIsTargetNerve > 0.5 ? rawDist : max(0.0, rawDist + uWallBufferMm);
+      // Heatmap mode turns the anatomy into a neutral grayscale base. The
+      // thermal tint below is then the only color cue for affected tissue.
+      if (uHeatmapEnabled > 0.5) {
+        float tissueGray = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+        diffuseColor.rgb = vec3(tissueGray);
+        float emissiveGray = dot(totalEmissiveRadiance, vec3(0.299, 0.587, 0.114));
+        totalEmissiveRadiance = vec3(emissiveGray);
+      }
 
-        if (uIsTargetNerve > 0.5) {
-          // Therapeutic vagal ablation footprint (cryo-cyan inside -20 °C, soft ice-blue to 0 °C)
-          float ablateRadius = max(uIsoRadii.y, 0.1);
-          float coolRadius = max(uIsoRadii.z + 2.5, 4.0);
-          float ablateMix = (1.0 - smoothstep(ablateRadius * 0.65, ablateRadius + 1.4, dEff)) * uCryoActive;
-          float coolMix = (1.0 - smoothstep(ablateRadius, coolRadius, dEff)) * uCryoActive * 0.55;
-          vec3 cryoCyan = vec3(0.18, 0.82, 1.0);
-          diffuseColor.rgb = mix(diffuseColor.rgb, cryoCyan, clamp(ablateMix * 0.85 + coolMix * 0.4, 0.0, 0.92));
-          totalEmissiveRadiance += cryoCyan * (ablateMix * 0.88 + coolMix * 0.25);
-        } else {
-          // Off-target collateral risk footprint: Crimson inside 0 °C iceball / < 3.5 mm -> Amber caution -> native tissue
-          float dangerRadius = max(uIsoRadii.z * uCryoActive, 3.2);
-          float cautionRadius = max(dangerRadius + 8.5, 13.5);
-          float dangerFactor = 1.0 - smoothstep(dangerRadius * 0.55, dangerRadius + 1.8, dEff);
-          float cautionFactor = (1.0 - smoothstep(dangerRadius * 0.8, cautionRadius, dEff)) * (0.45 + 0.55 * uCryoActive);
+      `,
+    );
 
-          vec3 crimson = vec3(0.96, 0.22, 0.36);
-          vec3 amber = vec3(0.96, 0.62, 0.05);
-          vec3 heatColor = mix(amber, crimson, clamp(dangerFactor * 1.15, 0.0, 1.0));
-          float heatStrength = clamp(max(dangerFactor * 0.92, cautionFactor * 0.65), 0.0, 0.92);
+    // Apply grayscale and thermal tint to the lit fragment output. This keeps
+    // colored scene lights from tinting otherwise unaffected tissue.
+    frag = frag.replace(
+      '#include <opaque_fragment>',
+      `
+      #include <opaque_fragment>
+      if (uHeatmapEnabled > 0.5) {
+        float tissueGray = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
+        vec3 grayscaleTissue = vec3(tissueGray);
 
-          diffuseColor.rgb = mix(diffuseColor.rgb, heatColor, heatStrength * 0.78);
-          totalEmissiveRadiance += heatColor * (dangerFactor * 0.65 + cautionFactor * 0.22);
-        }
+        float temperatureC = thermalTemperatureC(vThermalWorldPos);
+        float temperatureDrop = 34.0 - temperatureC;
+        float severity = clamp(temperatureDrop / 74.0, 0.0, 1.0);
+        float affected = smoothstep(0.5, 2.0, temperatureDrop);
+
+        vec3 mildTeal = vec3(0.02, 0.96, 0.78);
+        vec3 warmAmber = vec3(1.0, 0.58, 0.015);
+        vec3 severeRed = vec3(1.0, 0.025, 0.015);
+        float warmBlend = smoothstep(0.08, 0.62, severity);
+        float redBlend = smoothstep(0.54, 0.94, severity);
+        vec3 temperatureColor = mix(mildTeal, warmAmber, warmBlend);
+        temperatureColor = mix(temperatureColor, severeRed, redBlend);
+
+        gl_FragColor.rgb = mix(grayscaleTissue, temperatureColor, affected);
       }
       `,
     );
