@@ -468,6 +468,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       isSoftwareGl,
     );
     scene.add(catheterHandles.root);
+    scene.add(catheterHandles.anchorGroup);
     scene.add(catheterHandles.shaftMesh);
 
     const targetGuide: TargetGuideHandles = buildCardiaFundusTargetGuide();
@@ -1803,6 +1804,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
           catheterHandles.customModelSlot.add(loaded.group);
           catheterHandles.customModelSlot.visible = true;
           catheterHandles.proceduralParts.visible = false;
+          catheterHandles.anchorGroup.visible = false;
           catheterAssetName = file.name;
           syncCalibrations();
           emitAssetInfo();
@@ -1829,6 +1831,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
           catheterAssetName = null;
           catheterHandles.customModelSlot.visible = false;
           catheterHandles.proceduralParts.visible = true;
+          catheterHandles.anchorGroup.visible = true;
         }
         propsRef.current.onAssetError(null);
         activateAbdomenModel('procedural');

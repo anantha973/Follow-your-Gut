@@ -1,0 +1,1157 @@
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sedivention Blizzard — HeroUI Clinical Redesign</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    /* =========================================================================
+       HEROUI DESIGN SYSTEM TOKENS (heroui.com · @heroui/styles v3 + v2)
+       OKLCH-inspired semantic palette, Zinc dark mode, soft glass & pill tabs
+       ========================================================================= */
+    :root {
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+      /* HeroUI Light Theme */
+      --background: #f4f4f6;
+      --foreground: #11181c;
+      --muted: #52525b;
+      --subtle: #71717a;
+
+      --surface: rgba(255, 255, 255, 0.84);
+      --surface-solid: #ffffff;
+      --surface-secondary: #f4f4f5;
+      --surface-tertiary: #e4e4e7;
+      --border: rgba(17, 24, 28, 0.08);
+      --border-strong: rgba(17, 24, 28, 0.14);
+      --inner-highlight: rgba(255, 255, 255, 0.9);
+
+      /* HeroUI Semantic Colors */
+      --accent: #006fee;
+      --accent-hover: #005bc4;
+      --accent-soft: rgba(0, 111, 238, 0.12);
+      --accent-foreground: #ffffff;
+
+      --danger: #f31260;
+      --danger-soft: rgba(243, 18, 96, 0.12);
+      --danger-text: #c20e4d;
+
+      --warning: #f5a524;
+      --warning-soft: rgba(245, 165, 36, 0.16);
+      --warning-text: #b4690e;
+
+      --success: #17c964;
+      --success-soft: rgba(23, 201, 100, 0.14);
+      --success-text: #0e793c;
+
+      --cyan: #06b6d4;
+      --cyan-soft: rgba(6, 182, 212, 0.14);
+
+      /* HeroUI Radii & Elevation */
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+      --radius-xl: 22px;
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
+      --shadow-md: 0 4px 20px rgba(0, 0, 0, 0.06), 0 0 1px rgba(0, 0, 0, 0.08);
+      --shadow-lg: 0 16px 40px rgba(15, 23, 42, 0.10), 0 0 1px rgba(15, 23, 42, 0.08);
+
+      /* 3D Stage Canvas */
+      --stage-radial: radial-gradient(circle at 42% 48%, #ffffff 0%, #eef2f8 58%, #e4e9f2 100%);
+      --stage-dots: rgba(17, 24, 28, 0.08);
+    }
+
+    html.dark {
+      /* HeroUI Zinc Dark Theme */
+      --background: #09090b;
+      --foreground: #ecedee;
+      --muted: #a1a1aa;
+      --subtle: #71717a;
+
+      --surface: rgba(24, 24, 27, 0.78);
+      --surface-solid: #18181b;
+      --surface-secondary: #27272a;
+      --surface-tertiary: #3f3f46;
+      --border: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --inner-highlight: rgba(255, 255, 255, 0.06);
+
+      --accent: #338ef7;
+      --accent-hover: #66aaf9;
+      --accent-soft: rgba(51, 142, 247, 0.18);
+      --accent-foreground: #ffffff;
+
+      --danger: #f31260;
+      --danger-soft: rgba(243, 18, 96, 0.18);
+      --danger-text: #ff6194;
+
+      --warning: #f5a524;
+      --warning-soft: rgba(245, 165, 36, 0.18);
+      --warning-text: #fbbf58;
+
+      --success: #17c964;
+      --success-soft: rgba(23, 201, 100, 0.16);
+      --success-text: #45d483;
+
+      --cyan: #22d3ee;
+      --cyan-soft: rgba(34, 211, 238, 0.16);
+
+      --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.35);
+      --shadow-md: 0 8px 28px rgba(0, 0, 0, 0.45), 0 0 1px rgba(255, 255, 255, 0.08);
+      --shadow-lg: 0 20px 50px rgba(0, 0, 0, 0.65), 0 0 1px rgba(255, 255, 255, 0.10);
+
+      --stage-radial: radial-gradient(circle at 42% 48%, #151822 0%, #0b0d13 65%, #07080c 100%);
+      --stage-dots: rgba(255, 255, 255, 0.06);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      font-family: var(--font-sans);
+      background: var(--background);
+      color: var(--foreground);
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+      font-size: 13.5px;
+    }
+
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+    /* =========================================================================
+       FULL-BLEED STAGE + FLOATING GLASS HEROUI ARCHITECTURE
+       ========================================================================= */
+    .viewport-root {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      background: var(--stage-radial);
+      overflow: hidden;
+    }
+
+    .stage-dot-grid {
+      position: absolute;
+      inset: 0;
+      background-image: radial-gradient(var(--stage-dots) 1.2px, transparent 1.2px);
+      background-size: 24px 24px;
+      pointer-events: none;
+    }
+
+    .stage-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      user-select: none;
+    }
+
+    /* HeroUI Blurred Surface */
+    .h-glass {
+      background: var(--surface);
+      backdrop-filter: blur(20px) saturate(160%);
+      -webkit-backdrop-filter: blur(20px) saturate(160%);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-lg), inset 0 1px 0 var(--inner-highlight);
+    }
+
+    /* HeroUI Buttons */
+    .h-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 34px;
+      padding: 0 13px;
+      border-radius: var(--radius-md);
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      font-weight: 500;
+      border: 1px solid var(--border);
+      background: var(--surface-solid);
+      color: var(--foreground);
+      cursor: pointer;
+      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background 0.15s, border-color 0.15s;
+      white-space: nowrap;
+    }
+    .h-btn:hover { background: var(--surface-secondary); border-color: var(--border-strong); }
+    .h-btn:active { transform: scale(0.97); }
+    .h-btn-primary {
+      background: var(--accent);
+      border-color: transparent;
+      color: var(--accent-foreground);
+      font-weight: 600;
+      box-shadow: 0 4px 14px rgba(0, 111, 238, 0.32);
+    }
+    .h-btn-primary:hover { background: var(--accent-hover); }
+    .h-btn-flat {
+      background: var(--surface-secondary);
+      border-color: transparent;
+    }
+    .h-btn-flat.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .h-btn-sm { height: 30px; padding: 0 10px; font-size: 12px; border-radius: 10px; }
+    .h-btn-pill { border-radius: 999px; }
+
+    /* HeroUI Flat Chips */
+    .h-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1.3;
+      white-space: nowrap;
+    }
+    .h-chip-danger  { background: var(--danger-soft);  color: var(--danger-text); }
+    .h-chip-warning { background: var(--warning-soft); color: var(--warning-text); }
+    .h-chip-success { background: var(--success-soft); color: var(--success-text); }
+    .h-chip-primary { background: var(--accent-soft);  color: var(--accent); }
+    .h-chip-cyan    { background: var(--cyan-soft);    color: var(--cyan); }
+    .h-chip-default { background: var(--surface-secondary); color: var(--muted); }
+
+    /* HeroUI Pill Tabs */
+    .h-tabs {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 4px;
+      border-radius: var(--radius-md);
+      background: var(--surface-secondary);
+    }
+    .h-tabs.pill { border-radius: 999px; }
+    .h-tab {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 11px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+      white-space: nowrap;
+    }
+    .h-tabs.pill .h-tab { border-radius: 999px; }
+    .h-tab:hover { color: var(--foreground); }
+    .h-tab.active {
+      background: var(--surface-solid);
+      color: var(--foreground);
+      font-weight: 600;
+      box-shadow: var(--shadow-sm);
+    }
+
+    /* HeroUI Select */
+    .h-select {
+      height: 32px;
+      padding: 0 11px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--surface-solid);
+      color: var(--foreground);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      outline: none;
+    }
+    .h-select:hover { border-color: var(--border-strong); }
+
+    /* HeroUI Range Slider */
+    input[type="range"].h-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--surface-tertiary);
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"].h-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--surface-solid);
+      border: 3px solid var(--accent);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+      transition: transform 0.12s ease;
+    }
+    input[type="range"].h-slider::-webkit-slider-thumb:hover { transform: scale(1.14); }
+
+    /* =========================================================================
+       FLOATING TOP NAVBAR (HeroUI Blurred Pill Header)
+       ========================================================================= */
+    .top-navbar {
+      position: absolute;
+      top: 14px;
+      left: 16px;
+      right: 16px;
+      height: 54px;
+      border-radius: var(--radius-lg);
+      padding: 0 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      z-index: 30;
+    }
+    .brand-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-logo {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #006fee 0%, #06b6d4 100%);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 13px;
+      box-shadow: 0 4px 12px rgba(0, 111, 238, 0.30);
+    }
+    .brand-name {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+    }
+    .brand-tag {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    /* =========================================================================
+       TOP-LEFT FLOATING SAFETY & HEATMAP LEGEND HUD
+       ========================================================================= */
+    .left-hud {
+      position: absolute;
+      top: 82px;
+      left: 16px;
+      width: 288px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      z-index: 20;
+      pointer-events: none;
+    }
+    .left-hud > * { pointer-events: auto; }
+    .hud-card {
+      border-radius: var(--radius-lg);
+      padding: 12px 14px;
+    }
+    .hm-gradient {
+      height: 8px;
+      border-radius: 999px;
+      margin: 7px 0 4px;
+    }
+    .hm-gradient.distance {
+      background: linear-gradient(90deg, #f31260 0%, #f5a524 38%, #17c964 72%, #71717a 100%);
+    }
+    .hm-gradient.thermal {
+      background: linear-gradient(90deg, #006fee 0%, #22d3ee 36%, #f5a524 68%, #f31260 100%);
+    }
+
+    /* =========================================================================
+       RIGHT FLOATING PROXIMITY & STRUCTURE INSPECTOR DRAWER
+       ========================================================================= */
+    .right-drawer {
+      position: absolute;
+      top: 82px;
+      right: 16px;
+      bottom: 16px;
+      width: 372px;
+      border-radius: var(--radius-xl);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      z-index: 25;
+    }
+    .drawer-head {
+      padding: 14px 16px 10px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .kpi-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .kpi-tile {
+      background: var(--surface-secondary);
+      border-radius: var(--radius-md);
+      padding: 8px 10px;
+    }
+    .kpi-lbl { font-size: 10.5px; color: var(--muted); font-weight: 500; }
+    .kpi-num { font-size: 15px; font-weight: 700; margin-top: 2px; letter-spacing: -0.02em; }
+
+    .drawer-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .drawer-body::-webkit-scrollbar { width: 5px; }
+    .drawer-body::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 999px; }
+
+    .organ-item {
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      background: var(--surface-solid);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      transition: all 0.15s cubic-bezier(0.22, 1, 0.36, 1);
+      display: grid;
+      gap: 7px;
+    }
+    .organ-item:hover {
+      border-color: var(--border-strong);
+      transform: translateY(-1px);
+      box-shadow: var(--shadow-sm);
+    }
+    .organ-item.selected {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .prog-track {
+      height: 5px;
+      border-radius: 999px;
+      background: var(--surface-secondary);
+      overflow: hidden;
+    }
+    .prog-bar {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.22s ease;
+    }
+
+    /* Pinned Selection Detail Footer inside Right Drawer */
+    .selected-footer {
+      padding: 12px 14px;
+      border-top: 1px solid var(--border);
+      background: var(--surface-secondary);
+      display: grid;
+      gap: 6px;
+    }
+
+    /* =========================================================================
+       BOTTOM FLOATING CAPSULE DOCK (Placement & Quick Tools)
+       ========================================================================= */
+    .bottom-capsule {
+      position: absolute;
+      bottom: 18px;
+      left: 16px;
+      right: 404px;
+      max-width: 720px;
+      margin: 0 auto;
+      border-radius: 999px;
+      padding: 9px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      z-index: 25;
+    }
+
+    .flex-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .flex-row { display: flex; align-items: center; gap: 8px; }
+    .hidden { display: none !important; }
+
+    @media (max-width: 1040px) {
+      .right-drawer { width: 320px; }
+      .bottom-capsule { right: 350px; border-radius: var(--radius-lg); flex-wrap: wrap; }
+      .left-hud { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="viewport-root">
+    <div class="stage-dot-grid"></div>
+
+    <!-- INTERACTIVE ANATOMICAL STAGE (Draggable Balloon + Clickable Organs/Vessels) -->
+    <svg class="stage-svg" id="stageSvg" viewBox="0 0 960 640" preserveAspectRatio="xMidYMid meet"></svg>
+
+    <!-- FLOATING HEROUI BLURRED NAVBAR -->
+    <header class="top-navbar h-glass">
+      <div class="brand-wrap">
+        <div class="brand-logo">FG</div>
+        <div>
+          <div class="brand-name">Follow Your Gut</div>
+          <div class="brand-tag">3D Proximity &amp; Cryo-Safety · HeroUI</div>
+        </div>
+
+        <select class="h-select" id="cohortSelect" style="margin-left:8px;">
+          <option value="standard">Case 01 · Standard Anatomy</option>
+          <option value="hepatomegaly">Case 02 · Enlarged Left Liver</option>
+          <option value="hiatal_hernia">Case 03 · Hiatal Hernia (+16 mm)</option>
+          <option value="thin_wall">Case 04 · Thin Gastric Wall</option>
+          <option value="displaced_spleen">Case 05 · Displaced Spleen</option>
+        </select>
+      </div>
+
+      <div class="h-tabs pill" id="cameraTabs">
+        <button class="h-tab active" data-cam="surgical">3D Surgical</button>
+        <button class="h-tab" data-cam="axial">Axial CT</button>
+        <button class="h-tab" data-cam="coronal">Coronal CT</button>
+        <button class="h-tab" data-cam="endoluminal">Endoluminal</button>
+      </div>
+
+      <div class="flex-row">
+        <div class="h-tabs pill" id="heatmapTabs">
+          <button class="h-tab active" data-hm="distance">Proximity Map</button>
+          <button class="h-tab" data-hm="thermal">Thermal (Opt.)</button>
+        </div>
+
+        <button class="h-btn h-btn-sm h-btn-pill h-btn-flat" id="themeBtn" title="Toggle HeroUI Light / Dark">
+          <span id="themeIcon">🌙</span>
+          <span id="themeText">Dark</span>
+        </button>
+
+        <button class="h-btn h-btn-sm h-btn-primary" id="cadBtn">Import CAD</button>
+      </div>
+    </header>
+
+    <!-- TOP-LEFT FLOATING RISK SUMMARY + HEATMAP LEGEND -->
+    <div class="left-hud">
+      <div class="hud-card h-glass">
+        <div class="flex-between">
+          <span style="font-size:12px; font-weight:600;" id="hudHmTitle">Distance Proximity Heatmap</span>
+          <span class="h-chip h-chip-primary mono" id="hudBalloonSize">40×40 mm</span>
+        </div>
+        <div class="hm-gradient distance" id="hudGradient"></div>
+        <div class="flex-between mono" style="font-size:10.5px; color:var(--muted);" id="hudHmScale">
+          <span>0–5 mm Risk</span>
+          <span>15 mm</span>
+          <span>&gt;30 mm Safe</span>
+        </div>
+      </div>
+
+      <div class="hud-card h-glass" id="hudAlertCard">
+        <div class="flex-between" style="margin-bottom:4px;">
+          <span style="font-size:11.5px; font-weight:600; color:var(--muted);">Spatial Safety Readout</span>
+          <span class="h-chip h-chip-success" id="hudVerdictChip">Checking</span>
+        </div>
+        <div style="font-size:12px; line-height:1.4;" id="hudVerdictText"></div>
+      </div>
+    </div>
+
+    <!-- RIGHT FLOATING HEROUI DRAWER (ALWAYS-ON DISTANCES + TABS FOR CT & TEMP) -->
+    <aside class="right-drawer h-glass">
+      <div class="drawer-head">
+        <div class="flex-between">
+          <div>
+            <div style="font-size:14.5px; font-weight:700; letter-spacing:-0.02em;">Nearby Organs &amp; Vessels</div>
+            <div style="font-size:11.5px; color:var(--muted);">Surface clearance from balloon wall</div>
+          </div>
+          <div class="h-tabs" id="drawerMainTabs">
+            <button class="h-tab active" data-tab="clearances">Distances</button>
+            <button class="h-tab" data-tab="ct">CT</button>
+            <button class="h-tab" data-tab="thermal">Temp</button>
+          </div>
+        </div>
+
+        <div class="kpi-row">
+          <div class="kpi-tile">
+            <div class="kpi-lbl">Closest Risk</div>
+            <div class="kpi-num mono" id="kpiClosest">--</div>
+          </div>
+          <div class="kpi-tile">
+            <div class="kpi-lbl">Nearest Vessel</div>
+            <div class="kpi-num mono" id="kpiVessel">--</div>
+          </div>
+          <div class="kpi-tile">
+            <div class="kpi-lbl">Lumen Check</div>
+            <div class="kpi-num" id="kpiLumen" style="font-size:12.5px; margin-top:4px;">--</div>
+          </div>
+        </div>
+
+        <!-- Filter Pills (visible on Distances tab) -->
+        <div class="h-tabs pill" id="filterTabs" style="width:100%; justify-content:space-between;">
+          <button class="h-tab active" data-f="all" style="flex:1;">All (12)</button>
+          <button class="h-tab" data-f="risk" style="flex:1;">At Risk ≤15mm</button>
+          <button class="h-tab" data-f="vessels" style="flex:1;">Vessels</button>
+          <button class="h-tab" data-f="nerves" style="flex:1;">Nerves</button>
+        </div>
+      </div>
+
+      <!-- TAB 1: DISTANCES LIST -->
+      <div class="drawer-body" id="tab-clearances"></div>
+
+      <!-- TAB 2: SYNCHRONIZED 2D CT CROSS-SECTION -->
+      <div class="drawer-body hidden" id="tab-ct">
+        <div style="background:var(--surface-solid); border:1px solid var(--border); border-radius:var(--radius-md); padding:12px;">
+          <div class="flex-between" style="margin-bottom:8px;">
+            <strong style="font-size:12.5px;">Axial CT · Proximity Rings</strong>
+            <span class="h-chip h-chip-default mono" id="ctAxisVal">Y = 142 mm</span>
+          </div>
+          <svg id="ctMiniSvg" viewBox="0 0 280 200" style="width:100%; border-radius:10px; background:#09090b; border:1px solid var(--border);"></svg>
+          <div class="flex-between mono" style="font-size:10.5px; color:var(--muted); margin-top:8px;">
+            <span style="color:var(--danger);">— 5 mm Risk</span>
+            <span style="color:var(--warning);">⋯ 15 mm Caution</span>
+            <span style="color:var(--cyan);">● Balloon</span>
+          </div>
+        </div>
+        <div style="background:var(--surface-solid); border:1px solid var(--border); border-radius:var(--radius-md); padding:12px;">
+          <div class="flex-between" style="margin-bottom:6px;">
+            <span style="font-size:12px; font-weight:600;">Slice Plane Offset</span>
+            <span class="mono" style="font-size:11.5px;" id="ctSliceLbl">142 mm</span>
+          </div>
+          <input type="range" class="h-slider" id="ctSliceSlider" min="80" max="185" value="142" />
+        </div>
+      </div>
+
+      <!-- TAB 3: OPTIONAL TEMPERATURE / CRYO PHYSICS -->
+      <div class="drawer-body hidden" id="tab-thermal">
+        <div style="background:var(--surface-solid); border:1px solid var(--border); border-radius:var(--radius-md); padding:14px; display:grid; gap:10px;">
+          <div class="flex-between">
+            <div>
+              <div style="font-size:13px; font-weight:600;">Cryo-Freezing Cycle</div>
+              <div style="font-size:11px; color:var(--muted);">Secondary thermal reference (optional)</div>
+            </div>
+            <span class="h-chip h-chip-cyan mono" id="freezeTimeChip">180 s</span>
+          </div>
+          <input type="range" class="h-slider" id="freezeSlider" min="0" max="360" step="10" value="180" />
+          <div class="kpi-row">
+            <div class="kpi-tile">
+              <div class="kpi-lbl">2 mm Depth</div>
+              <div class="kpi-num mono" style="font-size:13px; color:var(--cyan);" id="t2Read">-41.4°C</div>
+            </div>
+            <div class="kpi-tile">
+              <div class="kpi-lbl">4 mm Depth</div>
+              <div class="kpi-num mono" style="font-size:13px; color:var(--danger-text);" id="t4Read">-33.0°C</div>
+            </div>
+            <div class="kpi-tile">
+              <div class="kpi-lbl">6 mm Depth</div>
+              <div class="kpi-num mono" style="font-size:13px; color:var(--success-text);" id="t6Read">+8.0°C</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SELECTED STRUCTURE DETAIL FOOTER -->
+      <div class="selected-footer" id="selectedFooter"></div>
+    </aside>
+
+    <!-- FLOATING BOTTOM HEROUI CAPSULE CONTROLLER -->
+    <div class="bottom-capsule h-glass">
+      <div class="flex-row" style="flex:1.2; min-width:160px;">
+        <span style="font-size:11.5px; font-weight:600; color:var(--muted); white-space:nowrap;">Lumen Path</span>
+        <input type="range" class="h-slider" id="pathSlider" min="0" max="100" value="50" />
+        <span class="mono" style="font-size:11.5px; min-width:34px;" id="pathVal">50%</span>
+      </div>
+
+      <div class="flex-row" style="flex:1.1; min-width:160px;">
+        <span style="font-size:11.5px; font-weight:600; color:var(--muted); white-space:nowrap;">Balloon</span>
+        <input type="range" class="h-slider" id="sizeSlider" min="20" max="100" value="100" />
+        <span class="mono" style="font-size:11.5px; white-space:nowrap;" id="sizeVal">40mm</span>
+      </div>
+
+      <div class="flex-row">
+        <button class="h-btn h-btn-sm h-btn-pill h-btn-flat active" id="calipersBtn">Calipers</button>
+        <button class="h-btn h-btn-sm h-btn-pill h-btn-flat" id="isolateBtn">Isolate Risk</button>
+        <button class="h-btn h-btn-sm h-btn-pill h-btn-flat" id="resetBtn">Optimal Seat</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* =========================================================================
+       INTERACTIVE PROXIMITY ENGINE + DRAGGABLE BALLOON IN HEROUI STAGE
+       ========================================================================= */
+    const COHORTS = {
+      standard:         { liverShift: [0, 0],   hiatalY: 0,   spleenShift: 0,   wallOffset: 0 },
+      hepatomegaly:     { liverShift: [44, 24], hiatalY: 0,   spleenShift: 0,   wallOffset: 0 },
+      hiatal_hernia:    { liverShift: [6, 3],   hiatalY: -26, spleenShift: 0,   wallOffset: 0 },
+      thin_wall:        { liverShift: [8, 4],   hiatalY: -4,  spleenShift: -8,  wallOffset: -3.5 },
+      displaced_spleen: { liverShift: [0, 0],   hiatalY: 0,   spleenShift: -38, wallOffset: 0 },
+    };
+
+    const STRUCTURES = [
+      { id: 'vagus_anterior',  label: 'Anterior Vagal Trunk',          short: 'Ant. Vagus',       cat: 'target_nerve', basePos: [365, 290], r: 10, note: 'Primary target along anterior cardia/fundus (target 2–4 mm).' },
+      { id: 'vagus_posterior', label: 'Posterior Vagal Trunk',         short: 'Post. Vagus',      cat: 'target_nerve', basePos: [326, 326], r: 10, note: 'Primary target along posterior esophageal-fundic junction.' },
+      { id: 'vessels_celiac',  label: 'Celiac Trunk & Splenic Artery', short: 'Celiac / Splenic', cat: 'vessel',       basePos: [298, 390], r: 15, note: 'Major arterial vessel cluster posterior to stomach; high-priority protection.' },
+      { id: 'vessels_gastric', label: 'Left Gastric Vessels',          short: 'L. Gastric V.',    cat: 'vessel',       basePos: [292, 266], r: 12, note: 'Lesser curvature vascular arcade near cardia; check vessel clearance.' },
+      { id: 'vessels_aorta',   label: 'Abdominal Aorta',               short: 'Aorta',            cat: 'vessel',       basePos: [248, 370], r: 20, note: 'High-flow retroperitoneal arterial landmark.' },
+      { id: 'diaphragm',       label: 'Left Hemidiaphragm',            short: 'Diaphragm',        cat: 'risk_organ',   basePos: [382, 208], r: 28, note: 'Superior dome abutting gastric fundus; risk rises on cranial migration.' },
+      { id: 'phrenic_l',       label: 'Left Phrenic Nerve',            short: 'Phrenic N.',       cat: 'risk_nerve',   basePos: [406, 192], r: 9,  note: 'Motor nerve on left hemidiaphragm; maintain ≥10 mm clearance.' },
+      { id: 'esophagus',       label: 'Abdominal Esophagus (GEJ)',     short: 'Esophagus',        cat: 'risk_organ',   basePos: [284, 224], r: 19, note: 'Endoscopic entry channel; avoid unintended mucosal stricture.' },
+      { id: 'spleen',          label: 'Spleen',                        short: 'Spleen',           cat: 'risk_organ',   basePos: [524, 314], r: 36, note: 'Lateral to gastric fundus across gastrosplenic ligament.' },
+      { id: 'pancreas',        label: 'Pancreas (Tail)',               short: 'Pancreas',         cat: 'risk_organ',   basePos: [430, 412], r: 26, note: 'Posterior-inferior to fundus; avoid thermal pancreatitis.' },
+      { id: 'liver',           label: 'Liver (Left Lobe)',             short: 'Liver (L. Lobe)',  cat: 'risk_organ',   basePos: [188, 272], r: 46, note: 'Normally >45 mm clear; sweeps across fundus in hepatomegaly.' },
+      { id: 'kidney_l',        label: 'Left Kidney (Upper Pole)',      short: 'L. Kidney',        cat: 'risk_organ',   basePos: [506, 426], r: 28, note: 'Posterior retroperitoneal organ within Gerota fascia.' },
+    ];
+
+    const state = {
+      theme: 'light',
+      cohortId: 'standard',
+      camera: 'surgical',
+      heatmapMode: 'distance',
+      drawerTab: 'clearances',
+      filter: 'all',
+      pathPct: 50,
+      customPos: null, // [x, y] if user drags balloon directly on canvas!
+      inflationPct: 100,
+      freezeSec: 180,
+      sliceMm: 142,
+      selectedId: 'vessels_celiac',
+      showCalipers: true,
+      isolateRisk: false,
+    };
+
+    function getBalloonPose() {
+      const c = COHORTS[state.cohortId];
+      const t = state.pathPct / 100;
+      const bx = state.customPos ? state.customPos[0] : (290 + t * 155);
+      const by = state.customPos ? state.customPos[1] : (234 + t * 96 + c.hiatalY * 0.65);
+      const radiusPx = 16 + (state.inflationPct / 100) * 29;
+      const diaMm = Math.round(9 + (state.inflationPct / 100) * 31);
+      return { bx, by, radiusPx, diaMm };
+    }
+
+    function computeReadings() {
+      const { bx, by, radiusPx } = getBalloonPose();
+      const c = COHORTS[state.cohortId];
+      const pxToMm = 0.42;
+
+      return STRUCTURES.map((s) => {
+        let sx = s.basePos[0];
+        let sy = s.basePos[1];
+        if (s.id === 'liver') { sx += c.liverShift[0]; sy += c.liverShift[1]; }
+        if (s.id === 'spleen') { sx += c.spleenShift; }
+        if (s.id === 'vagus_anterior' || s.id === 'vagus_posterior' || s.id === 'esophagus') {
+          sy += c.hiatalY * 0.7;
+        }
+
+        const centerDist = Math.hypot(sx - bx, sy - by);
+        const surfPx = Math.max(0, centerDist - radiusPx - s.r);
+        let distMm = surfPx * pxToMm;
+        if (s.cat !== 'target_nerve') {
+          distMm = Math.max(0.6, distMm + c.wallOffset);
+        } else {
+          distMm = Math.max(1.4, distMm * 0.42);
+        }
+
+        const cryoFactor = state.freezeSec / 180;
+        const estTempC = 34.5 - 76 * Math.min(1.15, cryoFactor) * Math.exp(-Math.pow(distMm / 5.4, 1.35));
+
+        let zone = 'safe';
+        if (s.cat === 'target_nerve') {
+          zone = distMm <= 5.5 ? 'target_hit' : 'target_miss';
+        } else if (distMm <= 5.0) {
+          zone = 'danger';
+        } else if (distMm <= 15.0) {
+          zone = 'caution';
+        }
+
+        return { ...s, sx, sy, distMm, estTempC, zone };
+      }).sort((a, b) => a.distMm - b.distMm);
+    }
+
+    function zoneStyle(zone) {
+      switch (zone) {
+        case 'danger':      return { chip: 'h-chip-danger',  hex: '#f31260', label: '✖ Danger ≤5 mm' };
+        case 'caution':     return { chip: 'h-chip-warning', hex: '#f5a524', label: '▲ Caution ≤15 mm' };
+        case 'target_hit':  return { chip: 'h-chip-cyan',    hex: '#06b6d4', label: '◆ Target In Range' };
+        case 'target_miss': return { chip: 'h-chip-warning', hex: '#f5a524', label: '◆ Off Target' };
+        default:            return { chip: 'h-chip-success', hex: '#17c964', label: '● Safe >15 mm' };
+      }
+    }
+
+    function heatHex(r) {
+      if (state.heatmapMode === 'distance') {
+        if (r.cat === 'target_nerve') return r.distMm <= 5.5 ? '#06b6d4' : '#f5a524';
+        if (r.distMm <= 5)  return '#f31260';
+        if (r.distMm <= 15) return '#f5a524';
+        if (r.distMm <= 28) return '#17c964';
+        return state.theme === 'dark' ? '#52525b' : '#94a3b8';
+      } else {
+        if (r.estTempC <= -20) return '#006fee';
+        if (r.estTempC <= 0)   return '#06b6d4';
+        if (r.estTempC <= 20)  return '#f5a524';
+        return state.theme === 'dark' ? '#52525b' : '#94a3b8';
+      }
+    }
+
+    function renderStage(readings) {
+      const svg = document.getElementById('stageSvg');
+      const { bx, by, radiusPx, diaMm } = getBalloonPose();
+      const c = COHORTS[state.cohortId];
+      const isDark = state.theme === 'dark';
+
+      const r5 = radiusPx + 5 / 0.42;
+      const r15 = radiusPx + 15 / 0.42;
+      const r30 = radiusPx + 30 / 0.42;
+
+      const stomachFill = isDark ? 'rgba(225, 130, 125, 0.14)' : 'rgba(225, 130, 125, 0.24)';
+      const stomachStroke = isDark ? 'rgba(244, 160, 152, 0.65)' : 'rgba(190, 92, 86, 0.72)';
+      const pillBg = isDark ? 'rgba(24, 24, 27, 0.90)' : 'rgba(255, 255, 255, 0.94)';
+      const pillTxt = isDark ? '#ecedee' : '#11181c';
+
+      svg.innerHTML = `
+        <defs>
+          <radialGradient id="heroHalo" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="${state.heatmapMode === 'distance' ? '#f31260' : '#006fee'}" stop-opacity="0.28" />
+            <stop offset="48%" stop-color="#f5a524" stop-opacity="0.13" />
+            <stop offset="85%" stop-color="#17c964" stop-opacity="0.05" />
+            <stop offset="100%" stop-color="#17c964" stop-opacity="0" />
+          </radialGradient>
+          <radialGradient id="balloonGrad" cx="35%" cy="30%" r="70%">
+            <stop offset="0%" stop-color="#67e8f9" stop-opacity="0.72" />
+            <stop offset="55%" stop-color="#006fee" stop-opacity="0.34" />
+            <stop offset="100%" stop-color="#005bc4" stop-opacity="0.52" />
+          </radialGradient>
+        </defs>
+
+        <!-- Proximity Concentric Zones (5 mm, 15 mm, 30 mm) -->
+        <circle cx="${bx}" cy="${by}" r="${r30}" fill="url(#heroHalo)" stroke="${isDark ? 'rgba(255,255,255,0.10)' : 'rgba(17,24,28,0.10)'}" stroke-dasharray="5 5" />
+        <circle cx="${bx}" cy="${by}" r="${r15}" fill="none" stroke="#f5a524" stroke-opacity="0.55" stroke-dasharray="4 4" stroke-width="1.4" />
+        <circle cx="${bx}" cy="${by}" r="${r5}"  fill="none" stroke="#f31260" stroke-opacity="0.80" stroke-width="1.6" />
+
+        <!-- Gastric Lumen & Fundus Envelope -->
+        <path d="M270,${190 + c.hiatalY * 0.6} C325,${210 + c.hiatalY * 0.5} 425,198 478,255 C525,305 496,396 410,418 C338,435 298,398 295,332 C292,282 272,250 250,224 Z"
+          fill="${stomachFill}" stroke="${stomachStroke}" stroke-width="2.2" />
+
+        <!-- Cardia-Fundus Spline Guide -->
+        <path d="M290,${234 + c.hiatalY * 0.65} Q368,${282 + c.hiatalY * 0.65} 445,${330 + c.hiatalY * 0.65}"
+          fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-dasharray="5 4" opacity="0.55" />
+
+        <!-- Vascular Arcade (Aorta + Celiac + Splenic + Left Gastric) -->
+        <path d="M248,140 L248,510" stroke="#e11d48" stroke-width="13" stroke-linecap="round" opacity="0.32" />
+        <path d="M248,378 Q312,392 496,334" fill="none" stroke="#f31260" stroke-width="6" stroke-linecap="round" opacity="0.55" />
+        <path d="M268,380 Q278,298 292,258" fill="none" stroke="#f31260" stroke-width="4" stroke-linecap="round" opacity="0.55" />
+
+        <!-- Organs, Vessels & Nerves -->
+        ${readings.map((r) => {
+          const isSel = r.id === state.selectedId;
+          const color = heatHex(r);
+          const faded = state.isolateRisk && !isSel && r.zone === 'safe';
+          const op = faded ? 0.22 : 1;
+
+          const ang = Math.atan2(r.sy - by, r.sx - bx);
+          const x1 = bx + Math.cos(ang) * radiusPx;
+          const y1 = by + Math.sin(ang) * radiusPx;
+          const x2 = r.sx - Math.cos(ang) * r.r;
+          const y2 = r.sy - Math.sin(ang) * r.r;
+          const drawCal = state.showCalipers && (isSel || r.zone === 'danger' || r.zone === 'caution' || r.cat === 'vessel');
+
+          const shape = r.cat === 'vessel'
+            ? `<rect x="${r.sx - r.r * 1.1}" y="${r.sy - r.r * 0.72}" width="${r.r * 2.2}" height="${r.r * 1.44}" rx="8" fill="${color}" fill-opacity="0.26" stroke="${color}" stroke-width="${isSel ? 3 : 1.8}" />`
+            : `<circle cx="${r.sx}" cy="${r.sy}" r="${r.r}" fill="${color}" fill-opacity="0.24" stroke="${color}" stroke-width="${isSel ? 3 : 1.8}" />`;
+
+          const showTag = isSel || r.zone === 'danger' || r.zone === 'caution' || r.cat === 'vessel';
+
+          return `
+            <g data-id="${r.id}" style="cursor:pointer; opacity:${op}; transition: opacity 0.18s;">
+              ${drawCal ? `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="${isSel ? 2.4 : 1.4}" stroke-dasharray="${isSel ? '' : '4 3'}" />` : ''}
+              ${shape}
+              ${showTag ? `
+                <g transform="translate(${r.sx + r.r + 7}, ${r.sy - 11})">
+                  <rect x="0" y="0" width="124" height="22" rx="11" fill="${pillBg}" stroke="${isSel ? 'var(--accent)' : color}" stroke-width="${isSel ? 1.8 : 1.1}" />
+                  <circle cx="11" cy="11" r="3.5" fill="${color}" />
+                  <text x="19" y="14.5" font-family="Inter, sans-serif" font-size="10.5" font-weight="600" fill="${pillTxt}">
+                    ${r.short} · ${r.distMm.toFixed(1)}mm
+                  </text>
+                </g>
+              ` : ''}
+            </g>
+          `;
+        }).join('')}
+
+        <!-- Interactive Draggable 4x4 cm Cryo-Balloon -->
+        <g id="balloonHandle" style="cursor:grab;">
+          <circle cx="${bx}" cy="${by}" r="${radiusPx + 6}" fill="none" stroke="var(--cyan)" stroke-opacity="0.35" stroke-width="2" />
+          <circle cx="${bx}" cy="${by}" r="${radiusPx}" fill="url(#balloonGrad)" stroke="#06b6d4" stroke-width="2.5" />
+          <circle cx="${bx}" cy="${by}" r="5" fill="#ffffff" stroke="#006fee" stroke-width="2" />
+          <g transform="translate(${bx - 52}, ${by + radiusPx + 10})">
+            <rect x="0" y="0" width="104" height="20" rx="10" fill="${pillBg}" stroke="var(--accent)" stroke-width="1.1" />
+            <text x="52" y="13.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" font-weight="600" fill="${pillTxt}">
+              Drag · ${diaMm}×${diaMm} mm
+            </text>
+          </g>
+        </g>
+      `;
+
+      // Click organs/vessels
+      svg.querySelectorAll('[data-id]').forEach((el) => {
+        el.addEventListener('click', () => {
+          state.selectedId = el.getAttribute('data-id');
+          render();
+        });
+      });
+
+      // Drag balloon directly in SVG coordinates
+      const handle = document.getElementById('balloonHandle');
+      handle.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        handle.style.cursor = 'grabbing';
+        const pt = svg.createSVGPoint();
+        const move = (ev) => {
+          pt.x = ev.clientX;
+          pt.y = ev.clientY;
+          const loc = pt.matrixTransform(svg.getScreenCTM().inverse());
+          state.customPos = [
+            Math.max(160, Math.min(540, loc.x)),
+            Math.max(150, Math.min(460, loc.y)),
+          ];
+          render();
+        };
+        const up = () => {
+          handle.style.cursor = 'grab';
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', up);
+        };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+      });
+    }
+
+    function renderDrawer(readings) {
+      const offTarget = readings.filter((r) => r.cat !== 'target_nerve');
+      const closest = offTarget[0];
+      const closestVessel = readings.filter((r) => r.cat === 'vessel')[0];
+      const dangerCount = offTarget.filter((r) => r.zone === 'danger').length;
+      const cautionCount = offTarget.filter((r) => r.zone === 'caution').length;
+
+      // KPIs
+      const kpiC = document.getElementById('kpiClosest');
+      kpiC.textContent = closest ? `${closest.distMm.toFixed(1)} mm` : '--';
+      kpiC.style.color = closest ? zoneStyle(closest.zone).hex : '';
+
+      const kpiV = document.getElementById('kpiVessel');
+      kpiV.textContent = closestVessel ? `${closestVessel.distMm.toFixed(1)} mm` : '--';
+      kpiV.style.color = closestVessel ? zoneStyle(closestVessel.zone).hex : '';
+
+      const { bx, by, diaMm } = getBalloonPose();
+      const inside = bx >= 245 && bx <= 475 && by >= 195 && by <= 400;
+      const kpiL = document.getElementById('kpiLumen');
+      kpiL.textContent = inside ? '● Inside' : '▲ Margin';
+      kpiL.style.color = inside ? 'var(--success-text)' : 'var(--warning-text)';
+
+      // Left HUD summary
+      document.getElementById('hudBalloonSize').textContent = `${diaMm}×${diaMm} mm`;
+      const verdictChip = document.getElementById('hudVerdictChip');
+      const verdictText = document.getElementById('hudVerdictText');
+      if (dangerCount > 0) {
+        verdictChip.className = 'h-chip h-chip-danger';
+        verdictChip.textContent = `${dangerCount} Critical ≤5 mm`;
+        verdictText.textContent = `${closest.label} is ${closest.distMm.toFixed(1)} mm from the balloon wall. Reposition or deflate slightly.`;
+      } else if (cautionCount > 0) {
+        verdictChip.className = 'h-chip h-chip-warning';
+        verdictChip.textContent = `${cautionCount} Caution ≤15 mm`;
+        verdictText.textContent = `No critical ≤5 mm overlaps. Nearest vessel (${closestVessel.short}) at ${closestVessel.distMm.toFixed(1)} mm.`;
+      } else {
+        verdictChip.className = 'h-chip h-chip-success';
+        verdictChip.textContent = 'All Clear';
+        verdictText.textContent = `All adjacent organs and vessels maintain >15 mm safety buffer.`;
+      }
+
+      // Distances list
+      const filtered = readings.filter((r) => {
+        if (state.filter === 'risk') return r.distMm <= 15;
+        if (state.filter === 'vessels') return r.cat === 'vessel';
+        if (state.filter === 'nerves') return r.cat.includes('nerve');
+        return true;
+      });
+
+      const list = document.getElementById('tab-clearances');
+      list.innerHTML = filtered.map((r) => {
+        const zs = zoneStyle(r.zone);
+        const pct = Math.min(100, Math.max(5, (1 - r.distMm / 50) * 100));
+        const catTag = r.cat === 'vessel' ? 'Vessel' : r.cat === 'target_nerve' ? 'Target Nerve' : r.cat === 'risk_nerve' ? 'Risk Nerve' : 'Organ';
+        return `
+          <div class="organ-item ${r.id === state.selectedId ? 'selected' : ''}" data-row="${r.id}">
+            <div class="flex-between">
+              <div>
+                <div style="font-weight:600; font-size:12.5px;">${r.label}</div>
+                <div style="font-size:11px; color:var(--muted);">${catTag}</div>
+              </div>
+              <div style="text-align:right;">
+                <div class="mono" style="font-size:14px; font-weight:700;">${r.distMm.toFixed(1)} mm</div>
+                <span class="h-chip ${zs.chip}" style="margin-top:2px;">${zs.label}</span>
+              </div>
+            </div>
+            <div class="prog-track">
+              <div class="prog-bar" style="width:${pct}%; background:${zs.hex};"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      list.querySelectorAll('[data-row]').forEach((el) => {
+        el.addEventListener('click', () => {
+          state.selectedId = el.getAttribute('data-row');
+          render();
+        });
+      });
+
+      // Selected footer
+      const sel = readings.find((r) => r.id === state.selectedId) || readings[0];
+      const zs = zoneStyle(sel.zone);
+      document.getElementById('selectedFooter').innerHTML = `
+        <div class="flex-between">
+          <strong style="font-size:12.5px;">${sel.label}</strong>
+          <span class="h-chip ${zs.chip} mono">${sel.distMm.toFixed(1)} mm · ${sel.estTempC.toFixed(0)}°C</span>
+        </div>
+        <div style="font-size:11.5px; color:var(--muted); line-height:1.4;">${sel.note}</div>
+      `;
+
+      // CT Mini SVG
+      const ct = document.getElementById('ctMiniSvg');
+      const sx = 280 / 960, sy = 200 / 640;
+      const cx = bx * sx, cy = by * sy, cr = radiusPx * sx;
+      ct.innerHTML = `
+        <line x1="0" y1="100" x2="280" y2="100" stroke="rgba(255,255,255,0.08)" />
+        <line x1="140" y1="0" x2="140" y2="200" stroke="rgba(255,255,255,0.08)" />
+        ${readings.map((r) => `
+          <circle cx="${r.sx * sx}" cy="${r.sy * sy}" r="${Math.max(3, r.r * sx)}"
+            fill="${r.cat === 'vessel' ? '#f31260' : '#a1a1aa'}" fill-opacity="0.38"
+            stroke="${zoneStyle(r.zone).hex}" stroke-width="1.2" />
+        `).join('')}
+        <circle cx="${cx}" cy="${cy}" r="${cr + 15 * sx / 0.42}" fill="none" stroke="#f5a524" stroke-dasharray="3 3" />
+        <circle cx="${cx}" cy="${cy}" r="${cr + 5 * sx / 0.42}"  fill="none" stroke="#f31260" />
+        <circle cx="${cx}" cy="${cy}" r="${cr}" fill="rgba(6,182,212,0.34)" stroke="#67e8f9" stroke-width="1.4" />
+      `;
+    }
+
+    function render() {
+      const readings = computeReadings();
+      const { diaMm } = getBalloonPose();
+      document.getElementById('pathVal').textContent = `${state.pathPct}%`;
+      document.getElementById('sizeVal').textContent = `${diaMm}mm`;
+      renderStage(readings);
+      renderDrawer(readings);
+    }
+
+    /* =========================================================================
+       CONTROLS WIRING
+       ========================================================================= */
+    document.getElementById('themeBtn').addEventListener('click', () => {
+      state.theme = state.theme === 'light' ? 'dark' : 'light';
+      document.documentElement.className = state.theme;
+      document.getElementById('themeIcon').textContent = state.theme === 'light' ? '🌙' : '☀️';
+      document.getElementById('themeText').textContent = state.theme === 'light' ? 'Dark' : 'Light';
+      render();
+    });
+
+    document.getElementById('cohortSelect').addEventListener('change', (e) => {
+      state.cohortId = e.target.value;
+      render();
+    });
+
+    document.getElementById('cameraTabs').querySelectorAll('.h-tab').forEach((b) => {
+      b.addEventListener('click', () => {
+        document.getElementById('cameraTabs').querySelectorAll('.h-tab').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        state.camera = b.dataset.cam;
+      });
+    });
+
+    document.getElementById('heatmapTabs').querySelectorAll('.h-tab').forEach((b) => {
+      b.addEventListener('click', () => {
+        document.getElementById('heatmapTabs').querySelectorAll('.h-tab').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        state.heatmapMode = b.dataset.hm;
+        const grad = document.getElementById('hudGradient');
+        grad.className = `hm-gradient ${state.heatmapMode}`;
+        document.getElementById('hudHmTitle').textContent = state.heatmapMode === 'distance' ? 'Distance Proximity Heatmap' : 'Thermal Isotherm Heatmap';
+        document.getElementById('hudHmScale').innerHTML = state.heatmapMode === 'distance'
+          ? '<span>0–5 mm Risk</span><span>15 mm</span><span>&gt;30 mm Safe</span>'
+          : '<span>-40°C</span><span>0°C</span><span>+35°C</span>';
+        render();
+      });
+    });
+
+    document.getElementById('drawerMainTabs').querySelectorAll('.h-tab').forEach((b) => {
+      b.addEventListener('click', () => {
+        document.getElementById('drawerMainTabs').querySelectorAll('.h-tab').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        state.drawerTab = b.dataset.tab;
+        ['clearances', 'ct', 'thermal'].forEach((t) => {
+          document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== state.drawerTab);
+        });
+        document.getElementById('filterTabs').classList.toggle('hidden', state.drawerTab !== 'clearances');
+      });
+    });
+
+    document.getElementById('filterTabs').querySelectorAll('.h-tab').forEach((b) => {
+      b.addEventListener('click', () => {
+        document.getElementById('filterTabs').querySelectorAll('.h-tab').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        state.filter = b.dataset.f;
+        render();
+      });
+    });
+
+    document.getElementById('pathSlider').addEventListener('input', (e) => {
+      state.customPos = null;
+      state.pathPct = Number(e.target.value);
+      render();
+    });
+
+    document.getElementById('sizeSlider').addEventListener('input', (e) => {
+      state.inflationPct = Number(e.target.value);
+      render();
+    });
+
+    document.getElementById('ctSliceSlider').addEventListener('input', (e) => {
+      state.sliceMm = Number(e.target.value);
+      document.getElementById('ctAxisVal').textContent = `Y = ${state.sliceMm} mm`;
+      document.getElementById('ctSliceLbl').textContent = `${state.sliceMm} mm`;
+    });
+
+    document.getElementById('freezeSlider').addEventListener('input', (e) => {
+      state.freezeSec = Number(e.target.value);
+      document.getElementById('freezeTimeChip').textContent = `${state.freezeSec} s`;
+      const f = state.freezeSec / 180;
+      document.getElementById('t2Read').textContent = `${(34.5 - 75.9 * Math.min(1.1, f)).toFixed(1)}°C`;
+      document.getElementById('t4Read').textContent = `${(34.5 - 67.5 * Math.min(1.1, f)).toFixed(1)}°C`;
+      document.getElementById('t6Read').textContent = `${(34.5 - 26.5 * Math.min(1.25, f)).toFixed(1)}°C`;
+      render();
+    });
+
+    document.getElementById('calipersBtn').addEventListener('click', (e) => {
+      state.showCalipers = !state.showCalipers;
+      e.currentTarget.classList.toggle('active', state.showCalipers);
+      render();
+    });
+
+    document.getElementById('isolateBtn').addEventListener('click', (e) => {
+      state.isolateRisk = !state.isolateRisk;
+      e.currentTarget.classList.toggle('active', state.isolateRisk);
+      render();
+    });
+
+    document.getElementById('resetBtn').addEventListener('click', () => {
+      state.customPos = null;
+      state.pathPct = 50;
+      state.inflationPct = 100;
+      document.getElementById('pathSlider').value = 50;
+      document.getElementById('sizeSlider').value = 100;
+      render();
+    });
+
+    document.getElementById('cadBtn').addEventListener('click', () => {
+      alert('Opens CAD / GLB Import & Calibration Modal (.glb / .gltf / .stl / .obj)');
+    });
+
+    render();
+  </script>
+</body>
+</html>

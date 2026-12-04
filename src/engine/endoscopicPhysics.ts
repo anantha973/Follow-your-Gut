@@ -8,32 +8,30 @@ import type { AnchorStatus, CatheterPhysicsFeedback } from '../types/clinical';
  * - Inter-Balloon Shaft Gap: 12 mm clear spacing between balloon poles
  * - Proximal Anchoring Balloon: 22 x 18 mm oval-oblate ellipsoid (less flat than main)
  *   seats against inner gastroesophageal junction (cardia entrance)
- * - Flexible Endoscopic Shaft: 5.2 mm OD (2.6 mm radius) sliding strictly inside esophagus
+ * - Single Continuous Flexible Endoscopic Shaft: 5.2 mm OD (2.6 mm radius)
  */
 export const CATHETER_SPECS = {
-  cryoDeflatedRxMm: 3.8,
+  cryoDeflatedRxMm: 3.6,
   cryoInflatedRxMm: 20.0, // 40 mm equatorial diameter perpendicular to shaft
   cryoDeflatedRyMm: 11.2,
   cryoInflatedRyMm: 12.0, // 24 mm axial height along shaft
   interBalloonGapMm: 12.0, // 12 mm clear gap between poles
-  anchorDeflatedRxMm: 3.4,
+  anchorDeflatedRxMm: 3.2,
   anchorInflatedRxMm: 11.0, // 22 mm equatorial diameter
   anchorDeflatedRyMm: 8.4,
   anchorInflatedRyMm: 9.0, // 18 mm axial height (less flat than main balloon)
-  /** Local +Y offset of proximal anchoring balloon center relative to distal cryo-balloon center */
+  /** Arc-length / axial spacing between distal cryo-balloon center and proximal anchor center */
   anchorCenterOffsetYMm: 33.0, // 12 (cryo half) + 12 (gap) + 9 (anchor half)
-  /** Local +Y offset where flexible endoscopic shaft meets proximal anchor collar */
-  shaftCollarOffsetYMm: 44.0,
-  /** Local -Y offset of atraumatic distal tip cap */
-  distalTipOffsetYMm: -15.5,
+  /** Distal atraumatic tip offset past cryo-balloon center */
+  distalTipOffsetYMm: -14.5,
   shaftRadiusMm: 2.6,
   esophagusInnerRadiusMm: 8.3,
-  gejThroatRadiusMm: 9.0,
+  gejThroatRadiusMm: 9.2,
   elasticWallYieldMm: 2.4,
   shaftWallClearanceMm: 0.7,
 } as const;
 
-export const SHAFT_NODE_COUNT = 44;
+export const SHAFT_NODE_COUNT = 56;
 
 export function getCryoSemiAxesMm(
   inflationPct: number,
@@ -72,33 +70,87 @@ export function getAnchorSemiAxesMm(
 }
 
 // ---------------------------------------------------------------------------
-// 1. CONTINUOUS ESOPHAGUS -> GEJ -> CARDIA -> FUNDUS -> BODY CENTERLINE
-//    Exact alignment with procedural esophagus & stomach in anatomyBuilder.ts
+// 1. CALIBRATED ESOPHAGUS & PROXIMAL STOMACH GEOMETRY (1 unit = 1 mm)
+//    Shared identically by anatomyBuilder.ts (visual mesh), evalLumenSDF,
+//    and computeCardiaFundusTargetFrame (4x4 cm wall brackets & diagonal line).
 // ---------------------------------------------------------------------------
 
-const BASE_ESOPHAGUS_POINTS: readonly [number, number, number][] = [
+export const BASE_ESOPHAGUS_POINTS: readonly [number, number, number][] = [
   [54, 212, 70],
   [58, 186, 76],
   [64, 166, 83],
   [73, 151, 89], // GEJ / Cardia entrance throat
 ];
 
-const BASE_STOMACH_SPINE_POINTS: readonly [number, number, number][] = [
-  [73, 150, 89],
-  [97, 138, 94],
-  [114, 114, 96],
-  [96, 76, 108],
-  [64, 62, 116],
-  [34, 72, 106],
+export const BASE_STOMACH_SPINE_POINTS: readonly [number, number, number][] = [
+  [73, 150, 89],   // GEJ
+  [97, 134, 94],   // Cardia-fundus 4x4 ablation center zone
+  [112, 111, 97],  // Upper gastric body
+  [96, 76, 108],   // Mid gastric body
+  [64, 62, 116],   // Gastric antrum
+  [34, 72, 106],   // Pylorus
 ];
 
 /**
+ * Outer gastric wall radius (mm) along stomachSpine parameter u in [0, 1].
+ * Calibrated so the proximal 4x4 cm cardia-fundus vault has ~21.6 mm outer radius
+ * (~19.8 mm inner lumen radius -> ~39.6 mm inner diameter), allowing the inflated
+ * 40 x 24 mm oblate cryo-balloon to touch all walls circumferentially!
+ */
+export function stomachRadiusProfile(u: number): number {
+  if (u < 0.08) {
+    return 9.2 + THREE.MathUtils.smoothstep(u, 0, 0.08) * 3.0; // 9.2 -> 12.2 mm (GEJ anchor seat)
+  }
+  if (u < 0.28) {
+    return 12.2 + THREE.MathUtils.smoothstep(u, 0.08, 0.28) * 6.8; // 12.2 -> 19.0 mm (4x4 ablation ring)
+  }
+  if (u < 0.56) {
+    return 19.0 + Math.sin(((u - 0.28) / 0.28) * Math.PI) * 3.2; // 19.0 -> 22.2 -> 19.0 mm (upper body)
+  }
+  if (u < 0.82) {
+    return 19.0 - ((u - 0.56) / 0.26) * 4.4; // 19.0 -> 14.6 mm (lower body)
+  }
+  return 14.6 - THREE.MathUtils.smoothstep(u, 0.82, 1.0) * 6.4; // 14.6 -> 8.2 mm (antrum -> pylorus)
+}
+
+/**
+ * Evaluates a point on the procedural stomach outer serosal wall given spine parameter u
+ * and local radial direction unit vector `radialDir` (perpendicular to spine tangent).
+ */
+export function applyStomachWallDeformation(
+  u: number,
+  radialDir: THREE.Vector3,
+  spineCenter: THREE.Vector3,
+  angle: number,
+  out: THREE.Vector3,
+): THREE.Vector3 {
+  const rad = stomachRadiusProfile(u);
+  const rugae =
+    1 + 0.018 * Math.sin(angle * 7 + u * 18) + 0.008 * Math.cos(angle * 11 - u * 10);
+  out.copy(radialDir).multiplyScalar(rad * rugae);
+
+  // Mild physiological anteroposterior contour (~18.2 mm outer Z half-width at 4x4 plane)
+  out.z *= 0.96;
+
+  // Natural superior-lateral gastric fundus dome peaking near u = 0.20 (calibrated to 40 mm balloon)
+  const fundusDome = Math.exp(-((u - 0.2) ** 2) / 0.009);
+  if (out.y > 0) {
+    out.y += fundusDome * (out.y / Math.max(rad, 1)) * 4.0;
+  }
+  if (out.x > 0) {
+    out.x += fundusDome * (out.x / Math.max(rad, 1)) * 1.8;
+  }
+
+  return out.add(spineCenter);
+}
+
+/**
  * Optimal anchored progress along the continuous insertion spline (0..1):
- * - 0.00..0.38: Deflated sliding down abdominal esophagus
- * - ~0.38: Distal cryo-balloon crosses GEJ into cardia
- * - ~0.64: Optimal cardia-anchored treatment seat (anchor rests on inner GEJ,
- *          distal 40x24 mm cryo-balloon equator lies on 4x4 cm oblique ablation line)
- * - 0.64..1.00: Deeper advancement toward lateral fundus / upper gastric body
+ * - 0.00..0.40: Deflated single continuous tube sliding smoothly down esophagus
+ * - ~0.40: Distal cryo-balloon crosses GEJ into cardia
+ * - ~0.64: Optimal cardia-anchored seat (proximal 22x18 mm anchor sits at inner GEJ,
+ *          distal 40x24 mm cryo-balloon equator lies on the 4x4 cm oblique ablation line
+ *          touching medial, lateral, anterior, and posterior gastric walls)
  */
 export const OPTIMAL_ANCHORED_PROGRESS = 0.64;
 
@@ -109,6 +161,8 @@ export interface EsophagealLumenModel {
   esophagusArcLengths: number[];
   esophagusTotalLenMm: number;
   insertionCurve: THREE.CatmullRomCurve3;
+  insertionSamples: THREE.Vector3[];
+  insertionArcLengths: number[];
   insertionTotalLenMm: number;
   gejPoint: THREE.Vector3;
   gejTangent: THREE.Vector3;
@@ -125,11 +179,58 @@ export interface EsophagealLumenModel {
 
 const lumenModelCache = new Map<number, EsophagealLumenModel>();
 
-function stomachRadiusProfile(u: number): number {
-  if (u < 0.14) return 9.6 + THREE.MathUtils.smoothstep(u, 0, 0.14) * 19.4;
-  if (u < 0.44) return 29 + Math.sin(((u - 0.14) / 0.3) * Math.PI) * 10.5;
-  if (u < 0.78) return 28 - ((u - 0.44) / 0.34) * 10.5;
-  return 17.5 - THREE.MathUtils.smoothstep(u, 0.78, 1.0) * 9.5;
+function getPositionAtArcLength(
+  samples: THREE.Vector3[],
+  arcLengths: number[],
+  targetArcMm: number,
+  outPos: THREE.Vector3,
+  outTan?: THREE.Vector3,
+): void {
+  const n = samples.length;
+  const maxArc = arcLengths[n - 1];
+  const s = THREE.MathUtils.clamp(targetArcMm, 0, maxArc);
+
+  let idx = 0;
+  while (idx < n - 2 && arcLengths[idx + 1] < s) {
+    idx++;
+  }
+  const segLen = Math.max(arcLengths[idx + 1] - arcLengths[idx], 1e-5);
+  const f = THREE.MathUtils.clamp((s - arcLengths[idx]) / segLen, 0, 1);
+  outPos.lerpVectors(samples[idx], samples[idx + 1], f);
+
+  if (outTan) {
+    outTan.subVectors(samples[idx + 1], samples[idx]);
+    if (outTan.lengthSq() < 1e-8) outTan.set(0, -1, 0);
+    else outTan.normalize();
+  }
+}
+
+function findClosestArcLength(
+  pt: THREE.Vector3,
+  samples: THREE.Vector3[],
+  arcLengths: number[],
+): number {
+  let bestDistSq = Infinity;
+  let bestArc = 0;
+  const ab = new THREE.Vector3();
+  const ap = new THREE.Vector3();
+  const proj = new THREE.Vector3();
+
+  for (let i = 0; i < samples.length - 1; i++) {
+    const a = samples[i];
+    const b = samples[i + 1];
+    ab.subVectors(b, a);
+    ap.subVectors(pt, a);
+    const lenSq = ab.lengthSq();
+    const t = lenSq > 1e-6 ? THREE.MathUtils.clamp(ap.dot(ab) / lenSq, 0, 1) : 0;
+    proj.copy(a).addScaledVector(ab, t);
+    const dSq = pt.distanceToSquared(proj);
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestArc = THREE.MathUtils.lerp(arcLengths[i], arcLengths[i + 1], t);
+    }
+  }
+  return bestArc;
 }
 
 export function getEsophagealLumenModel(hiatalShiftMm = 0): EsophagealLumenModel {
@@ -148,7 +249,7 @@ export function getEsophagealLumenModel(hiatalShiftMm = 0): EsophagealLumenModel
   );
   const esophagusCurve = new THREE.CatmullRomCurve3(esophPts, false, 'centripetal');
 
-  const esophSampleCount = 32;
+  const esophSampleCount = 40;
   const esophagusSamples: THREE.Vector3[] = [];
   const esophagusArcLengths: number[] = [];
   let accum = 0;
@@ -163,49 +264,59 @@ export function getEsophagealLumenModel(hiatalShiftMm = 0): EsophagealLumenModel
   const gejPoint = esophPts[esophPts.length - 1].clone();
   const gejTangent = esophagusCurve.getTangentAt(1).normalize();
 
-  // Continuous insertion trajectory:
-  // Upper esophagus -> Mid esophagus -> Distal esophagus -> GEJ ->
-  // Inner Cardia -> Optimal 4x4 Ablation Seat -> Upper Gastric Body
-  const insertionPts = [
-    new THREE.Vector3(54.5, 204 + esophShift, 71.5), // u=0.00 upper abdominal esophagus
-    new THREE.Vector3(58.0, 186 + esophShift, 76.0), // mid abdominal esophagus
-    new THREE.Vector3(64.0, 166 + esophShift, 83.0), // distal esophagus
-    new THREE.Vector3(73.0, 151 + hiatalShiftMm, 89.0), // GEJ throat
-    new THREE.Vector3(82.5, 143.5 + hiatalShiftMm, 91.5), // inner cardia entrance (anchor seat)
-    new THREE.Vector3(103.5, 125.0 + hiatalShiftMm, 97.5), // optimal 4x4 cm oblique ablation seat
-    new THREE.Vector3(111.5, 111.5 + hiatalShiftMm, 98.5), // proximal gastric body
-    new THREE.Vector3(98.0, 86.0 + hiatalShiftMm, 106.5), // mid gastric body
-  ];
-  const insertionCurve = new THREE.CatmullRomCurve3(insertionPts, false, 'centripetal');
-  const insertionTotalLenMm = insertionCurve.getLength();
-
   const stomachSpinePts = BASE_STOMACH_SPINE_POINTS.map(
     ([x, y, z]) => new THREE.Vector3(x, y + hiatalShiftMm, z),
   );
   const stomachSpine = new THREE.CatmullRomCurve3(stomachSpinePts);
 
-  // Sample dense inner-lumen ellipsoidal lobes directly from stomachSpine + fundus dome
-  // (wall thickness ~2.0 mm inset from outer mesh surface)
+  // Sample dense inner-lumen ellipsoids directly matching applyStomachWallDeformation (~1.8 mm wall)
   const stomachLobes: EsophagealLumenModel['stomachLobes'] = [];
-  const lobeSamples = 18;
+  const lobeSamples = 22;
   const tmpPt = new THREE.Vector3();
   for (let i = 0; i <= lobeSamples; i++) {
     const u = i / lobeSamples;
     stomachSpine.getPointAt(u, tmpPt);
     const outerR = stomachRadiusProfile(u);
-    const innerR = Math.max(outerR - 2.0, 7.2);
-    const fundusFlare = Math.exp(-((u - 0.23) ** 2) / 0.015);
-    const liftY = fundusFlare * 6.0;
-    const liftX = fundusFlare * 2.5;
+    const innerR = Math.max(outerR - 1.8, 7.2);
+    const fundusDome = Math.exp(-((u - 0.2) ** 2) / 0.009);
     stomachLobes.push({
-      cx: tmpPt.x + liftX,
-      cy: tmpPt.y + liftY,
+      cx: tmpPt.x + fundusDome * 0.8,
+      cy: tmpPt.y + fundusDome * 1.8,
       cz: tmpPt.z,
-      rx: innerR + fundusFlare * 2.5,
-      ry: innerR + fundusFlare * 6.0,
-      rz: innerR * 0.84,
+      rx: innerR + fundusDome * 0.9,
+      ry: innerR + fundusDome * 2.1,
+      rz: innerR * 0.96,
     });
   }
+
+  // Compute exact 4x4 target plane center so optimal insertion seat aligns to it
+  const targetFrame = computeCardiaFundusTargetFrameInternal(stomachSpine, hiatalShiftMm);
+
+  // Continuous lumen-centered insertion trajectory from upper esophagus -> GEJ ->
+  // inner cardia anchor seat -> 4x4 oblique ablation plane center -> upper/mid body
+  const insertionPts = [
+    new THREE.Vector3(54.5, 204 + esophShift, 71.5), // u=0.00 upper abdominal esophagus
+    new THREE.Vector3(58.0, 186 + esophShift, 76.0), // mid abdominal esophagus
+    new THREE.Vector3(64.0, 166 + esophShift, 83.0), // distal esophagus
+    new THREE.Vector3(73.0, 151 + hiatalShiftMm, 89.0), // GEJ throat
+    new THREE.Vector3(82.5, 143 + hiatalShiftMm, 91.8), // inner cardia entrance (anchor seat)
+    targetFrame.planeCenter.clone(), // optimal 4x4 cm oblique ablation seat (~t=0.64)
+    new THREE.Vector3(112.0, 106 + hiatalShiftMm, 98.5), // upper gastric body
+    new THREE.Vector3(92.0, 74 + hiatalShiftMm, 108.5), // mid-lower gastric body
+  ];
+  const insertionCurve = new THREE.CatmullRomCurve3(insertionPts, false, 'centripetal');
+
+  const insSampleCount = 96;
+  const insertionSamples: THREE.Vector3[] = [];
+  const insertionArcLengths: number[] = [];
+  let insAccum = 0;
+  for (let i = 0; i <= insSampleCount; i++) {
+    const pt = insertionCurve.getPointAt(i / insSampleCount);
+    if (i > 0) insAccum += pt.distanceTo(insertionSamples[i - 1]);
+    insertionSamples.push(pt);
+    insertionArcLengths.push(insAccum);
+  }
+  const insertionTotalLenMm = insAccum;
 
   const model: EsophagealLumenModel = {
     hiatalShiftMm,
@@ -214,6 +325,8 @@ export function getEsophagealLumenModel(hiatalShiftMm = 0): EsophagealLumenModel
     esophagusArcLengths,
     esophagusTotalLenMm,
     insertionCurve,
+    insertionSamples,
+    insertionArcLengths,
     insertionTotalLenMm,
     gejPoint,
     gejTangent,
@@ -225,56 +338,106 @@ export function getEsophagealLumenModel(hiatalShiftMm = 0): EsophagealLumenModel
 }
 
 // ---------------------------------------------------------------------------
-// 2. 4 cm x 4 cm CARDIA-FUNDUS ANATOMICAL TARGET FRAME (Matching Reference Image)
+// 2. SURFACE-TRACED 4 cm x 4 cm CARDIA-FUNDUS TARGET FRAME
+//    Traces exact 40 mm arcs directly on the sculpted stomach wall surface!
 // ---------------------------------------------------------------------------
 
 export interface CardiaFundusTargetFrame {
   gejPoint: THREE.Vector3;
-  /** 40 mm arc along superior fundus wall from angle of His laterally */
+  /** 40 mm arc along superior fundus wall from Angle of His laterally */
   fundusArcPoints: THREE.Vector3[];
   /** 40 mm arc along medial cardia / lesser curvature wall from GEJ inferiorly */
   cardiaArcPoints: THREE.Vector3[];
   /** Endpoints of the oblique vagal ablation line connecting the two 4 cm landmarks */
   ablationLineFundusEnd: THREE.Vector3;
   ablationLineCardiaEnd: THREE.Vector3;
-  /** Center and axis normal of the oblique ablation plane (catheter shaft aligns with normal) */
+  /** Center and axis normal of the oblique ablation plane */
   planeCenter: THREE.Vector3;
   planeNormal: THREE.Vector3;
-  /** Closed anatomical loop around stomach wall on the 4x4 cm ablation plane */
+  /** Closed anatomical loop hugging the outer stomach wall on the 4x4 cm ablation plane */
   ablationBandPoints: THREE.Vector3[];
 }
 
-export function computeCardiaFundusTargetFrame(
-  hiatalShiftMm = 0,
+function traceWallArc(
+  stomachSpine: THREE.CatmullRomCurve3,
+  uStart: number,
+  uEnd: number,
+  outwardWallDir: THREE.Vector3,
+  targetArcMm: number,
+  steps = 64,
+): THREE.Vector3[] {
+  const spinePt = new THREE.Vector3();
+  const spineTan = new THREE.Vector3();
+  const radialDir = new THREE.Vector3();
+  const rawPts: THREE.Vector3[] = [];
+  const cumLen: number[] = [0];
+
+  for (let i = 0; i <= steps; i++) {
+    const u = THREE.MathUtils.lerp(uStart, uEnd, i / steps);
+    stomachSpine.getPointAt(u, spinePt);
+    stomachSpine.getTangentAt(u, spineTan).normalize();
+
+    // Project desired anatomical wall direction perpendicular to local spine tangent
+    radialDir
+      .copy(outwardWallDir)
+      .addScaledVector(spineTan, -outwardWallDir.dot(spineTan));
+    if (radialDir.lengthSq() < 1e-6) radialDir.set(0, 1, 0);
+    else radialDir.normalize();
+
+    const angle = Math.atan2(radialDir.z, radialDir.x);
+    const p = applyStomachWallDeformation(
+      u,
+      radialDir,
+      spinePt,
+      angle,
+      new THREE.Vector3(),
+    );
+    rawPts.push(p);
+    if (i > 0) {
+      cumLen.push(cumLen[i - 1] + p.distanceTo(rawPts[i - 1]));
+    }
+  }
+
+  // Resample exact targetArcMm (40.0 mm) into 17 smooth points along the stomach wall
+  const outCount = 16;
+  const result: THREE.Vector3[] = [];
+  const maxLen = Math.min(targetArcMm, cumLen[cumLen.length - 1]);
+  for (let k = 0; k <= outCount; k++) {
+    const s = (k / outCount) * maxLen;
+    let idx = 0;
+    while (idx < cumLen.length - 2 && cumLen[idx + 1] < s) idx++;
+    const seg = Math.max(cumLen[idx + 1] - cumLen[idx], 1e-5);
+    const f = THREE.MathUtils.clamp((s - cumLen[idx]) / seg, 0, 1);
+    result.push(new THREE.Vector3().lerpVectors(rawPts[idx], rawPts[idx + 1], f));
+  }
+  return result;
+}
+
+function computeCardiaFundusTargetFrameInternal(
+  stomachSpine: THREE.CatmullRomCurve3,
+  hiatalShiftMm: number,
 ): CardiaFundusTargetFrame {
-  const h = hiatalShiftMm;
-  const gejPoint = new THREE.Vector3(73, 151 + h, 89);
+  const gejPoint = new THREE.Vector3(73, 151 + hiatalShiftMm, 89);
 
-  // 4 cm (40 mm) arc along the superior fundus wall moving laterally from Angle of His
-  const fundusControl = [
-    new THREE.Vector3(81, 155 + h, 93),
-    new THREE.Vector3(96, 161 + h, 95),
-    new THREE.Vector3(111, 156 + h, 96),
-    new THREE.Vector3(119.5, 144 + h, 96.5),
-  ];
-  const fundusCurve = new THREE.CatmullRomCurve3(fundusControl);
-  const fundusArcPoints: THREE.Vector3[] = [];
-  for (let i = 0; i <= 16; i++) {
-    fundusArcPoints.push(fundusCurve.getPointAt(i / 16));
-  }
+  // 4 cm (40 mm) arc along the superior fundus roof moving laterally from Angle of His
+  const superiorFundusDir = new THREE.Vector3(0.45, 0.89, 0.04).normalize();
+  const fundusArcPoints = traceWallArc(
+    stomachSpine,
+    0.04,
+    0.42,
+    superiorFundusDir,
+    40.0,
+  );
 
-  // 4 cm (40 mm) arc along the medial cardia / lesser curvature moving inferiorly from GEJ
-  const cardiaControl = [
-    new THREE.Vector3(67.5, 146 + h, 92),
-    new THREE.Vector3(74.5, 132 + h, 95.5),
-    new THREE.Vector3(82.5, 118 + h, 98),
-    new THREE.Vector3(89.5, 108.5 + h, 99.5),
-  ];
-  const cardiaCurve = new THREE.CatmullRomCurve3(cardiaControl);
-  const cardiaArcPoints: THREE.Vector3[] = [];
-  for (let i = 0; i <= 16; i++) {
-    cardiaArcPoints.push(cardiaCurve.getPointAt(i / 16));
-  }
+  // 4 cm (40 mm) arc along the medial lesser curvature moving inferiorly from GEJ
+  const medialCardiaDir = new THREE.Vector3(-0.78, -0.62, 0.05).normalize();
+  const cardiaArcPoints = traceWallArc(
+    stomachSpine,
+    0.03,
+    0.48,
+    medialCardiaDir,
+    40.0,
+  );
 
   const ablationLineFundusEnd = fundusArcPoints[fundusArcPoints.length - 1].clone();
   const ablationLineCardiaEnd = cardiaArcPoints[cardiaArcPoints.length - 1].clone();
@@ -282,28 +445,29 @@ export function computeCardiaFundusTargetFrame(
   const planeCenter = ablationLineFundusEnd
     .clone()
     .add(ablationLineCardiaEnd)
-    .multiplyScalar(0.5); // ~(104.5, 126.25 + h, 98.0)
+    .multiplyScalar(0.5);
 
-  // Tangent along the oblique white line (cardia -> fundus)
+  // Diagonal line direction (medial cardia -> superior/lateral fundus)
   const lineDir = ablationLineFundusEnd
     .clone()
     .sub(ablationLineCardiaEnd)
     .normalize();
-  // Outward anterior axis
   const approxAnt = new THREE.Vector3(0, 0, 1);
-  // Distal normal pointing perpendicular to the oblique line from GEJ into the stomach
+  // Distal normal perpendicular to the diagonal line pointing from GEJ into distal stomach
   const planeNormal = new THREE.Vector3().crossVectors(lineDir, approxAnt).normalize();
   if (planeNormal.x < 0) planeNormal.negate();
 
-  // Build closed 3D ablation ring lying on the oblique plane around the proximal stomach wall
+  // Build closed 3D vagal ablation loop hugging the actual outer gastric wall around the 4x4 plane
   const e1 = lineDir.clone();
   const e2 = new THREE.Vector3().crossVectors(planeNormal, e1).normalize();
-  const bandLoopCount = 12;
+  const halfChord = ablationLineFundusEnd.distanceTo(ablationLineCardiaEnd) * 0.5;
+  const rx = THREE.MathUtils.clamp(halfChord + 0.4, 18.8, 21.0);
+  const rz = 18.4; // matches anterior/posterior serosal wall around planeCenter
+
+  const bandLoopCount = 16;
   const ablationBandPoints: THREE.Vector3[] = [];
   for (let i = 0; i < bandLoopCount; i++) {
     const theta = (i / bandLoopCount) * Math.PI * 2;
-    const rx = 24.0; // along oblique cardia-fundus chord
-    const rz = 21.5; // anteroposterior spanning anterior & posterior vagal trunks
     const pt = planeCenter
       .clone()
       .addScaledVector(e1, Math.cos(theta) * rx)
@@ -323,20 +487,25 @@ export function computeCardiaFundusTargetFrame(
   };
 }
 
+export function computeCardiaFundusTargetFrame(
+  hiatalShiftMm = 0,
+): CardiaFundusTargetFrame {
+  const stomachSpinePts = BASE_STOMACH_SPINE_POINTS.map(
+    ([x, y, z]) => new THREE.Vector3(x, y + hiatalShiftMm, z),
+  );
+  const stomachSpine = new THREE.CatmullRomCurve3(stomachSpinePts);
+  return computeCardiaFundusTargetFrameInternal(stomachSpine, hiatalShiftMm);
+}
+
 // ---------------------------------------------------------------------------
 // 3. ANALYTICAL INNER LUMEN SIGNED DISTANCE FIELD (ESOPHAGUS + STOMACH)
 // ---------------------------------------------------------------------------
 
 export interface LumenSdfResult {
-  /** > 0 inside lumen (mm clearance to inner mucosal wall), < 0 outside lumen */
   signedDistMm: number;
-  /** Inward-pointing unit normal pushing from wall toward lumen interior */
   inwardNormal: THREE.Vector3;
-  /** Closest anatomical region */
   region: 'esophagus' | 'gej' | 'stomach';
-  /** Local inner lumen radius in mm */
   localRadiusMm: number;
-  /** Closest point on esophagus centerline (valid when near esophagus) */
   esophagusArcMm: number;
 }
 
@@ -352,7 +521,6 @@ export function evalLumenSDF(
   model: EsophagealLumenModel,
   outNormal = new THREE.Vector3(),
 ): LumenSdfResult {
-  // 1) Distance inside esophageal inner lumen tube
   const samples = model.esophagusSamples;
   let bestEsophDistSq = Infinity;
   let bestSegT = 0;
@@ -386,7 +554,6 @@ export function evalLumenSDF(
     bestSegT,
   );
   const fracToGej = esophArcMm / Math.max(model.esophagusTotalLenMm, 1);
-  // Subtle funnel flare in the last 8 mm approaching GEJ
   const localEsophRadius =
     CATHETER_SPECS.esophagusInnerRadiusMm +
     THREE.MathUtils.smoothstep(fracToGej, 0.86, 1.0) * 1.4;
@@ -397,13 +564,11 @@ export function evalLumenSDF(
   if (_normalEsoph.lengthSq() > 1e-6) _normalEsoph.normalize();
   else _normalEsoph.set(0, 0, 1);
 
-  // Also prevent shooting past top opening of esophagus
   const topCapDist = samples[0].y + 4 - pt.y;
   const clampedSignedEsoph = Math.min(signedEsoph, topCapDist);
 
-  // 2) Distance inside sculpted stomach inner lumen (union of dense spine ellipsoids)
   let bestStomachSigned = -Infinity;
-  let bestStomachRadius = 26;
+  let bestStomachRadius = 20;
   _normalStomach.set(0, 0, 1);
 
   for (let i = 0; i < model.stomachLobes.length; i++) {
@@ -417,7 +582,6 @@ export function evalLumenSDF(
     if (signed > bestStomachSigned) {
       bestStomachSigned = signed;
       bestStomachRadius = meanR;
-      // Inward gradient of ellipsoid pointing toward lobe center
       _normalStomach.set(
         -(pt.x - lobe.cx) / (lobe.rx * lobe.rx),
         -(pt.y - lobe.cy) / (lobe.ry * lobe.ry),
@@ -428,7 +592,6 @@ export function evalLumenSDF(
     }
   }
 
-  // Determine anatomical region relative to GEJ plane
   _diff.subVectors(pt, model.gejPoint);
   const pastGejMm = _diff.dot(model.gejTangent);
 
@@ -476,12 +639,12 @@ export function sampleEndoscopicPose(
   model.insertionCurve.getPointAt(t, _samplePos);
   model.insertionCurve.getTangentAt(t, _sampleTan).normalize();
 
-  // Near the optimal cardia-fundus seat (t ~ 0.64), blend smoothly toward the exact
-  // normal of the 4 cm x 4 cm oblique ablation plane so the 40 mm equator aligns cleanly!
+  // Near the optimal 4x4 ablation seat (t ~ 0.64), blend smoothly so the balloon's
+  // 40 mm equatorial plane aligns directly with the diagonal 4x4 ablation line.
   const targetFrame = computeCardiaFundusTargetFrame(hiatalShiftMm);
   const seatBlend = Math.exp(-((t - OPTIMAL_ANCHORED_PROGRESS) ** 2) / 0.012);
   if (seatBlend > 0.01) {
-    _sampleTan.lerp(targetFrame.planeNormal, seatBlend * 0.85).normalize();
+    _sampleTan.lerp(targetFrame.planeNormal, seatBlend * 0.92).normalize();
   }
 
   _sampleQuat.setFromUnitVectors(_downAxis, _sampleTan);
@@ -502,7 +665,7 @@ export function sampleEndoscopicPose(
 }
 
 // ---------------------------------------------------------------------------
-// 5. FULL DUAL-BALLOON LUMEN COLLISION, ELASTIC CONTACT & SHAFT SOLVER
+// 5. CONTINUOUS SINGLE-TUBE DUAL-BALLOON PHYSICS & LUMEN COLLISION SOLVER
 // ---------------------------------------------------------------------------
 
 export interface SolvedCatheterPhysics {
@@ -510,20 +673,18 @@ export interface SolvedCatheterPhysics {
   quaternion: THREE.Quaternion;
   rotationDeg: [number, number, number];
   anchorCenter: THREE.Vector3;
-  collarPoint: THREE.Vector3;
+  anchorQuaternion: THREE.Quaternion;
   cryoSemiAxes: THREE.Vector3;
   anchorSemiAxes: THREE.Vector3;
   /** Local-space elastic mucosal wall compression (direction * indentationMm) */
   cryoContactLocal: THREE.Vector3;
   anchorContactLocal: THREE.Vector3;
-  /** Lumen-bounded 44-node flexible endoscopic shaft centerline points */
+  /** Single continuous 56-node lumen-bounded tube from upper esophagus through both balloons to distal tip */
   shaftPoints: THREE.Vector3[];
-  /** Total arc length of visible shaft (for sliding 10 mm endoscopic depth bands) */
   shaftArcLengthMm: number;
   feedback: CatheterPhysicsFeedback;
 }
 
-// 14 normalized probe directions on unit ellipsoid for fast surface-wall collision
 const ELLIPSOID_PROBES: readonly [number, number, number][] = [
   [1, 0, 0],
   [-1, 0, 0],
@@ -546,6 +707,7 @@ const _tmpProbe = new THREE.Vector3();
 const _tmpPush = new THREE.Vector3();
 const _proxAxis = new THREE.Vector3();
 const _invQuat = new THREE.Quaternion();
+const _invAnchorQuat = new THREE.Quaternion();
 const _alignVec = new THREE.Vector3();
 const _p0 = new THREE.Vector3();
 const _p1 = new THREE.Vector3();
@@ -608,29 +770,27 @@ export function solveCatheterPhysics(params: {
   const quaternion = new THREE.Quaternion().setFromEuler(euler);
   _proxAxis.set(0, 1, 0).applyQuaternion(quaternion).normalize();
 
-  // Check region of distal cryo-balloon and proximal anchor balloon
   const cryoSdf0 = evalLumenSDF(cryoCenter, model, _tmpNormal);
   const cryoPastGejMm = cryoCenter.clone().sub(model.gejPoint).dot(model.gejTangent);
 
-  // If cryo-balloon is inside the esophagus, gently align its axis with the esophageal centerline
-  if (enforceLumenCollision && cryoPastGejMm < 6.0) {
+  // Align distal cryo-balloon axis smoothly with esophageal centerline while inside esophagus
+  if (enforceLumenCollision && cryoPastGejMm < 8.0) {
     const uEsoph = THREE.MathUtils.clamp(
       cryoSdf0.esophagusArcMm / Math.max(model.esophagusTotalLenMm, 1),
       0.02,
       0.98,
     );
     const esophTan = model.esophagusCurve.getTangentAt(uEsoph).normalize();
-    const alignStrength = THREE.MathUtils.smoothstep(6.0 - cryoPastGejMm, 0, 14);
+    const alignStrength = THREE.MathUtils.smoothstep(8.0 - cryoPastGejMm, 0, 14);
     const targetQuat = new THREE.Quaternion().setFromUnitVectors(_downAxis, esophTan);
     quaternion.slerp(targetQuat, alignStrength);
     _proxAxis.set(0, 1, 0).applyQuaternion(quaternion).normalize();
   }
 
-  // Compute physical esophageal inflation cap for both balloons
+  // Compute physical esophageal inflation cap for distal cryo-balloon
   let cryoEffectivePct = THREE.MathUtils.clamp(inflationPct, 0, 100);
   let cryoEsophagusCapped = false;
   if (cryoPastGejMm < 12.0) {
-    // Inside or entering narrow esophagus: cap max radial expansion to inner esophageal wall
     const progressPastGej = THREE.MathUtils.clamp((cryoPastGejMm + 4) / 16, 0, 1);
     const maxAllowedRx = THREE.MathUtils.lerp(
       CATHETER_SPECS.esophagusInnerRadiusMm - 0.6,
@@ -647,40 +807,14 @@ export function solveCatheterPhysics(params: {
     }
   }
 
-  const anchorCenter = cryoCenter
-    .clone()
-    .addScaledVector(_proxAxis, CATHETER_SPECS.anchorCenterOffsetYMm);
-  const anchorPastGejMm = anchorCenter.clone().sub(model.gejPoint).dot(model.gejTangent);
-
-  let anchorEffectivePct = THREE.MathUtils.clamp(anchorInflationPct, 0, 100);
-  let anchorEsophagusCapped = false;
-  if (anchorPastGejMm < 5.0) {
-    const progressPastGej = THREE.MathUtils.clamp((anchorPastGejMm + 6) / 11, 0, 1);
-    const maxAllowedRx = THREE.MathUtils.lerp(
-      CATHETER_SPECS.esophagusInnerRadiusMm - 0.8,
-      CATHETER_SPECS.anchorInflatedRxMm,
-      progressPastGej * progressPastGej,
-    );
-    const maxPct =
-      ((maxAllowedRx - CATHETER_SPECS.anchorDeflatedRxMm) /
-        (CATHETER_SPECS.anchorInflatedRxMm - CATHETER_SPECS.anchorDeflatedRxMm)) *
-      100;
-    if (anchorEffectivePct > maxPct) {
-      anchorEffectivePct = Math.max(0, maxPct);
-      anchorEsophagusCapped = true;
-    }
-  }
-
   const cryoSemiAxes = getCryoSemiAxesMm(cryoEffectivePct);
-  const anchorSemiAxes = getAnchorSemiAxesMm(anchorEffectivePct);
 
-  // Strict Lumen Wall Collision Relaxation (6 iterations, allowing elastic contact up to 2.4 mm)
+  // Strict Lumen Wall Collision Relaxation for distal cryo-balloon
   let maxWallContactMm = 0;
   const cryoContactWorld = new THREE.Vector3();
   const anchorContactWorld = new THREE.Vector3();
 
   if (enforceLumenCollision) {
-    // First ensure the cryo-balloon center stays inside lumen
     for (let iter = 0; iter < 6; iter++) {
       _tmpPush.set(0, 0, 0);
       let worstPen = 0;
@@ -704,7 +838,6 @@ export function solveCatheterPhysics(params: {
         const probeSdf = evalLumenSDF(_tmpProbe, model, _tmpNormal);
         const pen = -probeSdf.signedDistMm;
         if (pen > 0) {
-          // Record elastic wall contact on last iteration
           if (iter === 5) {
             const contact = Math.min(pen, yieldMm);
             if (contact > maxWallContactMm) {
@@ -712,7 +845,6 @@ export function solveCatheterPhysics(params: {
               cryoContactWorld.copy(_tmpNormal).multiplyScalar(contact);
             }
           }
-          // Strictly resolve any penetration exceeding compliant mucosal yield
           const hardPen = pen - yieldMm;
           if (hardPen > 0) {
             _tmpPush.addScaledVector(_tmpNormal, hardPen * 0.42);
@@ -727,43 +859,100 @@ export function solveCatheterPhysics(params: {
         break;
       }
     }
+  }
 
-    // Recompute proximal anchor balloon position and keep it strictly inside cardia/esophagus
-    anchorCenter
-      .copy(cryoCenter)
-      .addScaledVector(_proxAxis, CATHETER_SPECS.anchorCenterOffsetYMm);
+  // -------------------------------------------------------------------------
+  // SPLINE-COUPLED PROXIMAL ANCHOR BALLOON (follows continuous curved lumen
+  // 33 mm behind cryoCenter — zero rigid stick swinging outside esophagus!)
+  // -------------------------------------------------------------------------
+  const cryoArcOnInsertion = findClosestArcLength(
+    cryoCenter,
+    model.insertionSamples,
+    model.insertionArcLengths,
+  );
+  const anchorArcMm = Math.max(
+    4.0,
+    cryoArcOnInsertion - CATHETER_SPECS.anchorCenterOffsetYMm,
+  );
+  const anchorSplinePos = new THREE.Vector3();
+  const anchorSplineTan = new THREE.Vector3();
+  getPositionAtArcLength(
+    model.insertionSamples,
+    model.insertionArcLengths,
+    anchorArcMm,
+    anchorSplinePos,
+    anchorSplineTan,
+  );
 
-    const anchorSdf = evalLumenSDF(anchorCenter, model, _tmpNormal);
-    const minAnchorClear =
-      anchorSdf.region === 'stomach'
-        ? Math.max(anchorSemiAxes.x - CATHETER_SPECS.elasticWallYieldMm, 3.0)
+  // When both balloons are well inside the stomach, blend smoothly toward coaxial alignment
+  // with cryoCenter; when crossing the curved GEJ/esophagus, follow the smooth lumen spline!
+  const postGejMm = cryoCenter.clone().sub(model.gejPoint).dot(model.gejTangent);
+  const coaxialBlend = THREE.MathUtils.smoothstep(postGejMm, 26.0, 44.0);
+
+  const coaxialAnchorPos = cryoCenter
+    .clone()
+    .addScaledVector(_proxAxis, CATHETER_SPECS.anchorCenterOffsetYMm);
+  const anchorCenter = anchorSplinePos.clone().lerp(coaxialAnchorPos, coaxialBlend * 0.65);
+
+  // Enforce anchor center strictly inside lumen SDF (never penetrates esophagus wall!)
+  const anchorSdfPre = evalLumenSDF(anchorCenter, model, _tmpNormal);
+  const minCenterWall = CATHETER_SPECS.shaftRadiusMm + 0.8;
+  if (enforceLumenCollision && anchorSdfPre.signedDistMm < minCenterWall) {
+    anchorCenter.addScaledVector(_tmpNormal, minCenterWall - anchorSdfPre.signedDistMm);
+  }
+
+  // Anchor orientation follows local continuous shaft tangent (anchor -> cryo direction blended with spline)
+  const localAnchorFlow = cryoCenter.clone().sub(anchorCenter);
+  if (localAnchorFlow.lengthSq() > 1e-4) localAnchorFlow.normalize();
+  else localAnchorFlow.copy(anchorSplineTan);
+  const anchorFlowDir = anchorSplineTan.clone().lerp(localAnchorFlow, 0.55).normalize();
+  const anchorQuaternion = new THREE.Quaternion().setFromUnitVectors(
+    _downAxis,
+    anchorFlowDir,
+  );
+
+  // Anchor inflation cap inside esophagus
+  const anchorPastGejMm = anchorCenter.clone().sub(model.gejPoint).dot(model.gejTangent);
+  let anchorEffectivePct = THREE.MathUtils.clamp(anchorInflationPct, 0, 100);
+  let anchorEsophagusCapped = false;
+  if (anchorPastGejMm < 4.0) {
+    const progressPastGej = THREE.MathUtils.clamp((anchorPastGejMm + 6) / 10, 0, 1);
+    const maxAllowedRx = THREE.MathUtils.lerp(
+      CATHETER_SPECS.esophagusInnerRadiusMm - 0.8,
+      CATHETER_SPECS.anchorInflatedRxMm,
+      progressPastGej * progressPastGej,
+    );
+    const maxPct =
+      ((maxAllowedRx - CATHETER_SPECS.anchorDeflatedRxMm) /
+        (CATHETER_SPECS.anchorInflatedRxMm - CATHETER_SPECS.anchorDeflatedRxMm)) *
+      100;
+    if (anchorEffectivePct > maxPct) {
+      anchorEffectivePct = Math.max(0, maxPct);
+      anchorEsophagusCapped = true;
+    }
+  }
+  const anchorSemiAxes = getAnchorSemiAxesMm(anchorEffectivePct);
+
+  // Final anchor balloon radial containment & elastic contact check
+  if (enforceLumenCollision) {
+    const aSdf = evalLumenSDF(anchorCenter, model, _tmpNormal);
+    const reqClear =
+      aSdf.region === 'stomach'
+        ? Math.max(anchorSemiAxes.x - CATHETER_SPECS.elasticWallYieldMm, 3.2)
         : Math.max(anchorSemiAxes.x + 0.3, 3.6);
-    if (anchorSdf.signedDistMm < minAnchorClear) {
-      const fixDist = minAnchorClear - anchorSdf.signedDistMm;
-      // Gently pivot catheter orientation slightly rather than violently translating the distal tip
-      const fixedAnchor = anchorCenter.clone().addScaledVector(_tmpNormal, fixDist);
-      const newProx = fixedAnchor.sub(cryoCenter).normalize();
-      const rotDelta = new THREE.Quaternion().setFromUnitVectors(_proxAxis, newProx);
-      quaternion.premultiply(rotDelta).normalize();
-      _proxAxis.set(0, 1, 0).applyQuaternion(quaternion).normalize();
-      anchorCenter
-        .copy(cryoCenter)
-        .addScaledVector(_proxAxis, CATHETER_SPECS.anchorCenterOffsetYMm);
-
+    if (aSdf.signedDistMm < reqClear) {
+      const fixDist = reqClear - aSdf.signedDistMm;
+      anchorCenter.addScaledVector(_tmpNormal, fixDist);
       const contact = Math.min(fixDist, CATHETER_SPECS.elasticWallYieldMm);
       anchorContactWorld.copy(_tmpNormal).multiplyScalar(contact);
       maxWallContactMm = Math.max(maxWallContactMm, contact);
     }
   }
 
-  // Convert elastic wall contact vectors to local balloon space
   _invQuat.copy(quaternion).invert();
   const cryoContactLocal = cryoContactWorld.clone().applyQuaternion(_invQuat);
-  const anchorContactLocal = anchorContactWorld.clone().applyQuaternion(_invQuat);
-
-  const collarPoint = cryoCenter
-    .clone()
-    .addScaledVector(_proxAxis, CATHETER_SPECS.shaftCollarOffsetYMm);
+  _invAnchorQuat.copy(anchorQuaternion).invert();
+  const anchorContactLocal = anchorContactWorld.clone().applyQuaternion(_invAnchorQuat);
 
   // Determine Cardia Anchoring Status
   const finalAnchorPastGejMm = anchorCenter
@@ -772,99 +961,114 @@ export function solveCatheterPhysics(params: {
     .dot(model.gejTangent);
   const distAnchorToGej = anchorCenter.distanceTo(model.gejPoint);
   let anchorStatus: AnchorStatus = 'free_in_stomach';
-  if (finalAnchorPastGejMm < 1.5) {
+  if (finalAnchorPastGejMm < 1.0) {
     anchorStatus = 'in_esophagus';
   } else if (anchorEffectivePct >= 45 && distAnchorToGej <= 18.5) {
     anchorStatus = 'anchored_at_cardia';
   }
 
   // -------------------------------------------------------------------------
-  // CONSTRAINED FLEXIBLE ENDOSCOPIC SHAFT SOLVER (44 nodes, zero breakthrough)
+  // ONE CONTINUOUS 56-NODE LUMEN-CONSTRAINED FLEXIBLE TUBE
+  // Runs seamlessly from upper esophagus -> anchorCenter -> cryoCenter -> distal tip
   // -------------------------------------------------------------------------
   const shaftPoints =
     params.outShaftPoints && params.outShaftPoints.length === SHAFT_NODE_COUNT
       ? params.outShaftPoints
       : Array.from({ length: SHAFT_NODE_COUNT }, () => new THREE.Vector3());
 
-  const collarPastGejMm = collarPoint
+  const distalEndPt = cryoCenter
     .clone()
-    .sub(model.gejPoint)
-    .dot(model.gejTangent);
-  const collarSdf = evalLumenSDF(collarPoint, model, _tmpNormal);
+    .addScaledVector(_proxAxis, CATHETER_SPECS.distalTipOffsetYMm + 1.5);
 
-  if (collarPastGejMm <= 2.5) {
-    // Collar is still inside the esophagus: shaft tracks esophagus centerline up to collar!
-    const targetArc = THREE.MathUtils.clamp(
-      collarSdf.esophagusArcMm,
-      6.0,
-      model.esophagusTotalLenMm,
-    );
-    const maxU = THREE.MathUtils.clamp(
-      targetArc / Math.max(model.esophagusTotalLenMm, 1),
-      0.06,
-      1.0,
-    );
-    for (let i = 0; i < SHAFT_NODE_COUNT; i++) {
-      const f = i / (SHAFT_NODE_COUNT - 1);
-      model.esophagusCurve.getPointAt(f * maxU, shaftPoints[i]);
-      // Blend smoothly into exact collar point over final 18% of shaft
-      if (f > 0.82) {
-        const blend = THREE.MathUtils.smoothstep(f, 0.82, 1.0);
-        shaftPoints[i].lerp(collarPoint, blend);
+  const esophTopCount = 34; // upper esophagus -> anchorCenter (indices 0..33)
+  const bridgeCount = 12;   // anchorCenter -> cryoCenter (indices 34..45)
+  const tipCount = SHAFT_NODE_COUNT - (esophTopCount + bridgeCount); // cryoCenter -> distalEndPt (indices 46..55)
+
+  // Segment 1: Upper esophagus -> anchorCenter (smooth Hermite along esophagus centerline)
+  const anchorSdf = evalLumenSDF(anchorCenter, model, _tmpNormal);
+  const maxEsophU = THREE.MathUtils.clamp(
+    anchorSdf.esophagusArcMm / Math.max(model.esophagusTotalLenMm, 1),
+    0.04,
+    1.0,
+  );
+  const upperEndEsophPt = model.esophagusCurve.getPointAt(maxEsophU);
+  const upperEndDistToAnchor = upperEndEsophPt.distanceTo(anchorCenter);
+
+  if (anchorPastGejMm <= 2.5 && upperEndDistToAnchor < 6.0) {
+    for (let i = 0; i < esophTopCount; i++) {
+      const f = i / (esophTopCount - 1);
+      model.esophagusCurve.getPointAt(f * maxEsophU, shaftPoints[i]);
+      if (f > 0.72) {
+        const blend = THREE.MathUtils.smoothstep(f, 0.72, 1.0);
+        shaftPoints[i].lerp(anchorCenter, blend);
       }
     }
-    shaftPoints[SHAFT_NODE_COUNT - 1].copy(collarPoint);
+    shaftPoints[esophTopCount - 1].copy(anchorCenter);
   } else {
-    // Collar is inside stomach: upper nodes strictly trace esophagus -> GEJ throat,
-    // lower nodes form a smooth minimum-curvature Hermite curve inside the stomach to collar!
-    const esophNodes = 26;
-    const stomachNodes = SHAFT_NODE_COUNT - esophNodes; // 18 nodes from GEJ -> collar
-
-    for (let i = 0; i < esophNodes; i++) {
-      const u = i / (esophNodes - 1);
+    // Anchor is past GEJ: trace esophagus -> GEJ, then smooth Hermite GEJ -> anchorCenter
+    const pureEsophNodes = 24;
+    for (let i = 0; i < pureEsophNodes; i++) {
+      const u = i / (pureEsophNodes - 1);
       model.esophagusCurve.getPointAt(u, shaftPoints[i]);
     }
-
     _p0.copy(model.gejPoint);
-    _p1.copy(collarPoint);
-    const chordLen = Math.max(_p0.distanceTo(_p1), 2.0);
-    const tanScale = Math.min(chordLen * 0.42, 16.0);
-    // Enter stomach along GEJ direction, arrive at collar collinear with catheter axis (-_proxAxis)
+    _p1.copy(anchorCenter);
+    const chord = Math.max(_p0.distanceTo(_p1), 2.0);
+    const tanScale = Math.min(chord * 0.45, 14.0);
     _m0.copy(model.gejTangent).multiplyScalar(tanScale);
-    _m1.copy(_proxAxis).multiplyScalar(-tanScale);
-
-    for (let j = 1; j <= stomachNodes; j++) {
-      const t = j / stomachNodes;
-      hermitePoint(_p0, _m0, _p1, _m1, t, shaftPoints[esophNodes - 1 + j]);
+    _m1.copy(anchorFlowDir).multiplyScalar(tanScale);
+    const remNodes = esophTopCount - pureEsophNodes;
+    for (let j = 1; j <= remNodes; j++) {
+      hermitePoint(_p0, _m0, _p1, _m1, j / remNodes, shaftPoints[pureEsophNodes - 1 + j]);
     }
-    shaftPoints[SHAFT_NODE_COUNT - 1].copy(collarPoint);
+    shaftPoints[esophTopCount - 1].copy(anchorCenter);
   }
 
-  // Strict wall-containment projection + smoothing pass for every interior shaft node
+  // Segment 2: Smooth continuous Hermite bridge anchorCenter -> cryoCenter (zero joint/kink)
+  const bridgeChord = Math.max(anchorCenter.distanceTo(cryoCenter), 4.0);
+  const bridgeScale = bridgeChord * 0.38;
+  _p0.copy(anchorCenter);
+  _p1.copy(cryoCenter);
+  _m0.copy(anchorFlowDir).multiplyScalar(bridgeScale);
+  _m1.copy(_proxAxis).multiplyScalar(-bridgeScale);
+  for (let k = 1; k <= bridgeCount; k++) {
+    hermitePoint(_p0, _m0, _p1, _m1, k / bridgeCount, shaftPoints[esophTopCount - 1 + k]);
+  }
+  shaftPoints[esophTopCount + bridgeCount - 1].copy(cryoCenter);
+
+  // Segment 3: Continuous core through cryoCenter -> distal tip
+  for (let m = 1; m <= tipCount; m++) {
+    const f = m / tipCount;
+    shaftPoints[esophTopCount + bridgeCount - 1 + m].lerpVectors(
+      cryoCenter,
+      distalEndPt,
+      f,
+    );
+  }
+
+  // Strict wall-containment projection + smoothing over the ENTIRE continuous tube
   const minShaftClearance =
     CATHETER_SPECS.shaftRadiusMm + CATHETER_SPECS.shaftWallClearanceMm;
   for (let pass = 0; pass < 3; pass++) {
-    for (let i = 1; i < SHAFT_NODE_COUNT - 1; i++) {
+    for (let i = 1; i < SHAFT_NODE_COUNT - tipCount - 1; i++) {
       const node = shaftPoints[i];
       const sdf = evalLumenSDF(node, model, _tmpNormal);
       if (sdf.signedDistMm < minShaftClearance) {
         node.addScaledVector(_tmpNormal, minShaftClearance - sdf.signedDistMm);
       }
     }
-    // Gentle Laplacian smoothing on intragastric/transition bend (keep endpoints fixed)
     if (pass < 2) {
-      for (let i = 2; i < SHAFT_NODE_COUNT - 2; i++) {
+      for (let i = 2; i < SHAFT_NODE_COUNT - tipCount - 2; i++) {
         _smoothPrev.copy(shaftPoints[i - 1]);
         _smoothNext.copy(shaftPoints[i + 1]);
         shaftPoints[i]
-          .multiplyScalar(0.65)
-          .addScaledVector(_smoothPrev, 0.175)
-          .addScaledVector(_smoothNext, 0.175);
+          .multiplyScalar(0.64)
+          .addScaledVector(_smoothPrev, 0.18)
+          .addScaledVector(_smoothNext, 0.18);
       }
     }
   }
-  // Final hard wall projection guarantee
-  for (let i = 1; i < SHAFT_NODE_COUNT - 1; i++) {
+  for (let i = 1; i < SHAFT_NODE_COUNT - tipCount - 1; i++) {
     const node = shaftPoints[i];
     const sdf = evalLumenSDF(node, model, _tmpNormal);
     if (sdf.signedDistMm < minShaftClearance) {
@@ -877,14 +1081,18 @@ export function solveCatheterPhysics(params: {
     shaftArcLengthMm += shaftPoints[i].distanceTo(shaftPoints[i - 1]);
   }
 
-  // Compute alignment score (%) of distal cryo-balloon equator with 4x4 cm oblique ablation plane
+  // Alignment score (%) of distal cryo-balloon equator with 4x4 cm oblique ablation plane
   const planeOffsetMm = Math.abs(
     _alignVec.subVectors(cryoCenter, targetFrame.planeCenter).dot(targetFrame.planeNormal),
   );
   const lateralOffsetMm = cryoCenter.distanceTo(targetFrame.planeCenter);
   const distalAxis = _proxAxis.clone().negate();
   const angleCos = Math.abs(distalAxis.dot(targetFrame.planeNormal));
-  const posScore = THREE.MathUtils.clamp(1 - (planeOffsetMm * 0.7 + lateralOffsetMm * 0.35) / 28, 0, 1);
+  const posScore = THREE.MathUtils.clamp(
+    1 - (planeOffsetMm * 0.7 + lateralOffsetMm * 0.35) / 24,
+    0,
+    1,
+  );
   const angScore = THREE.MathUtils.clamp((angleCos - 0.45) / 0.55, 0, 1);
   const ablationLineAlignmentPct = Math.round(posScore * angScore * 100);
 
@@ -895,18 +1103,14 @@ export function solveCatheterPhysics(params: {
     Math.round(THREE.MathUtils.radToDeg(outEuler.z)),
   ];
 
-  // Insertion depth measured from upper abdominal esophagus entry to distal balloon tip
-  const insertionDepthMm = Math.round(
-    (shaftArcLengthMm + CATHETER_SPECS.shaftCollarOffsetYMm + Math.abs(CATHETER_SPECS.distalTipOffsetYMm)) *
-      10,
-  ) / 10;
+  const insertionDepthMm = Math.round(shaftArcLengthMm * 10) / 10;
 
   return {
     cryoCenter,
     quaternion,
     rotationDeg: clampedRotDeg,
     anchorCenter,
-    collarPoint,
+    anchorQuaternion,
     cryoSemiAxes,
     anchorSemiAxes,
     cryoContactLocal,

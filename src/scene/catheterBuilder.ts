@@ -11,6 +11,7 @@ import {
 
 export interface CryoCatheterHandles {
   root: THREE.Group;
+  anchorGroup: THREE.Group;
   customModelSlot: THREE.Group;
   proceduralParts: THREE.Group;
   shaftMesh: THREE.Mesh;
@@ -343,6 +344,9 @@ export function buildBlizzardCryocatheter(
   proceduralParts.name = 'ProceduralCatheterParts';
   root.add(proceduralParts);
 
+  const anchorGroup = new THREE.Group();
+  anchorGroup.name = 'ProximalAnchorBalloonAssembly';
+
   const customModelSlot = new THREE.Group();
   customModelSlot.name = 'CustomCatheterSlot';
   customModelSlot.visible = false;
@@ -360,33 +364,11 @@ export function buildBlizzardCryocatheter(
     return m;
   };
 
-  const anchorY = CATHETER_SPECS.anchorCenterOffsetYMm; // +33 mm
-  const collarY = CATHETER_SPECS.shaftCollarOffsetYMm; // +44 mm
-
-  // Shared medical-grade PBR materials (varied roughness & metalness across adjacent parts)
-  const titaniumMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
-      color: '#CBD5E1',
-      metalness: 0.9,
-      roughness: 0.2,
-      clearcoat: 0.35,
-    }),
-  );
-
-  const darkPolymerMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
-      color: '#2A3342',
-      metalness: 0.14,
-      roughness: 0.48,
-      clearcoat: 0.35,
-    }),
-  );
-
   const markerBandMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: '#329FB5',
       emissive: '#0E7490',
-      emissiveIntensity: 0.45,
+      emissiveIntensity: 0.4,
       metalness: 0.35,
       roughness: 0.24,
     }),
@@ -401,58 +383,33 @@ export function buildBlizzardCryocatheter(
   );
 
   // -------------------------------------------------------------------------
-  // 1. CONTINUOUS INTERNAL CATHETER CORE + 12 mm INTER-BALLOON BRIDGE
+  // 1. FLUSH RADIOPAQUE MARKER BANDS (seated on the continuous flexible shaft)
   // -------------------------------------------------------------------------
-  // Runs from distal tip (-13 mm) through main cryo-balloon (0), 12 mm gap (+12..+24),
-  // through proximal anchor balloon (+33), up to proximal shaft collar (+44.5 mm)
-  const coreLength = collarY + 13.5;
-  const innerCore = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(2.15, 2.15, coreLength, 20)),
-    titaniumMat,
-  );
-  innerCore.position.set(0, (collarY - 13.5) * 0.5, 0);
-  proceduralParts.add(innerCore);
-
-  // Braided dark polymer sleeve along the visible 12 mm inter-balloon shaft gap (+12..+24 mm)
-  const bridgeSleeve = new THREE.Mesh(
-    trackGeo(
-      new THREE.CylinderGeometry(
-        2.75,
-        2.75,
-        CATHETER_SPECS.interBalloonGapMm + 1.2,
-        20,
-      ),
-    ),
-    darkPolymerMat,
-  );
-  bridgeSleeve.position.set(0, 18.0, 0);
-  proceduralParts.add(bridgeSleeve);
-
-  // Radiopaque platinum & cyan collar rings flanking both balloons
-  const ringPositions = [
-    { y: -12.2, r: 3.1, mat: platinumBandMat },
-    { y: 12.2, r: 3.1, mat: markerBandMat }, // distal edge of 12 mm gap
-    { y: 18.0, r: 2.95, mat: platinumBandMat }, // midpoint of 12 mm gap
-    { y: 23.8, r: 3.1, mat: markerBandMat }, // proximal edge of 12 mm gap
-    { y: 42.2, r: 3.25, mat: platinumBandMat }, // proximal pole of anchor balloon
-  ];
-  for (const cfg of ringPositions) {
-    const ring = new THREE.Mesh(
-      trackGeo(new THREE.TorusGeometry(cfg.r, 0.42, 10, 28)),
+  for (const cfg of [
+    { y: -12.1, mat: platinumBandMat },
+    { y: 12.1, mat: markerBandMat },
+  ]) {
+    const band = new THREE.Mesh(
+      trackGeo(new THREE.TorusGeometry(2.64, 0.22, 8, 24)),
       cfg.mat,
     );
-    ring.rotation.x = Math.PI / 2;
-    ring.position.set(0, cfg.y, 0);
-    proceduralParts.add(ring);
+    band.rotation.x = Math.PI / 2;
+    band.position.set(0, cfg.y, 0);
+    proceduralParts.add(band);
   }
 
-  // Proximal brushed titanium transition collar where flexible endoscope shaft attaches
-  const proximalCollar = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(2.85, 3.35, 5.2, 24)),
-    titaniumMat,
-  );
-  proximalCollar.position.set(0, collarY - 1.2, 0);
-  proceduralParts.add(proximalCollar);
+  for (const cfg of [
+    { y: -9.1, mat: markerBandMat },
+    { y: 9.1, mat: platinumBandMat },
+  ]) {
+    const band = new THREE.Mesh(
+      trackGeo(new THREE.TorusGeometry(2.64, 0.22, 8, 24)),
+      cfg.mat,
+    );
+    band.rotation.x = Math.PI / 2;
+    band.position.set(0, cfg.y, 0);
+    anchorGroup.add(band);
+  }
 
   // -------------------------------------------------------------------------
   // 2. INTERNAL CRYOGEN DIFFUSER NOZZLES (inside distal 40x24 mm cryo-balloon)
@@ -522,39 +479,6 @@ export function buildBlizzardCryocatheter(
   cryoBalloon.mesh.renderOrder = 6;
   proceduralParts.add(cryoBalloon.mesh);
 
-  // Crisp equatorial calibration band highlighting the 40 mm perpendicular freezing rim
-  const equatorRingMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      color: '#BAE6FD',
-      transparent: true,
-      opacity: 0.75,
-      depthWrite: false,
-    }),
-  );
-  const cryoEquatorRing = new THREE.Mesh(
-    trackGeo(new THREE.TorusGeometry(1.005, 0.015, 8, 56)),
-    equatorRingMat,
-  );
-  cryoEquatorRing.rotation.x = Math.PI / 2;
-  cryoEquatorRing.renderOrder = 7;
-  proceduralParts.add(cryoEquatorRing);
-
-  // Subtle meridian ring to make oblate aspect ratio unmistakably readable from any camera angle
-  const cryoMeridianMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      color: '#93C5FD',
-      transparent: true,
-      opacity: 0.36,
-      depthWrite: false,
-    }),
-  );
-  const cryoMeridianRing = new THREE.Mesh(
-    trackGeo(new THREE.TorusGeometry(1.004, 0.01, 8, 56)),
-    cryoMeridianMat,
-  );
-  cryoMeridianRing.renderOrder = 7;
-  proceduralParts.add(cryoMeridianRing);
-
   // -------------------------------------------------------------------------
   // 5. PROXIMAL CARDIA-ANCHORING BALLOON (22 mm diameter x 18 mm height)
   //    Oval-oblate ellipsoid (less flat than main balloon), warm-silicone tint
@@ -579,26 +503,8 @@ export function buildBlizzardCryocatheter(
   const anchorBalloon = createCompliantBalloonMesh(anchorBalloonMat, 36, 26);
   geos.push(anchorBalloon.geometry);
   anchorBalloon.mesh.name = 'ProximalAnchorBalloon';
-  anchorBalloon.mesh.position.set(0, anchorY, 0);
   anchorBalloon.mesh.renderOrder = 6;
-  proceduralParts.add(anchorBalloon.mesh);
-
-  const anchorEquatorMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      color: '#F3E5C8',
-      transparent: true,
-      opacity: 0.68,
-      depthWrite: false,
-    }),
-  );
-  const anchorEquatorRing = new THREE.Mesh(
-    trackGeo(new THREE.TorusGeometry(1.008, 0.02, 8, 44)),
-    anchorEquatorMat,
-  );
-  anchorEquatorRing.rotation.x = Math.PI / 2;
-  anchorEquatorRing.position.set(0, anchorY, 0);
-  anchorEquatorRing.renderOrder = 7;
-  proceduralParts.add(anchorEquatorRing);
+  anchorGroup.add(anchorBalloon.mesh);
 
   // -------------------------------------------------------------------------
   // 6. DYNAMIC OBLATE CRYO-THERMAL ISOTHERM SHELLS (-40 C, -20 C, 0 C)
@@ -683,21 +589,22 @@ export function buildBlizzardCryocatheter(
     showIsotherms: boolean,
     freezeTimeSec: number,
   ) => {
-    // 1. Update catheter root transform to physics-solved lumen-safe pose
+    // 1. Update cryo root + spline-coupled anchor group to physics-solved lumen-safe poses
     root.position.copy(solved.cryoCenter);
     root.quaternion.copy(solved.quaternion);
     root.updateMatrixWorld(true);
 
+    anchorGroup.position.copy(solved.anchorCenter);
+    anchorGroup.quaternion.copy(solved.anchorQuaternion);
+    anchorGroup.updateMatrixWorld(true);
+
     // 2. Update distal oblate cryo-balloon + compliant wall apposition deformation
     const axes = solved.cryoSemiAxes;
     cryoBalloon.updateShape(axes, solved.cryoContactLocal);
-    cryoEquatorRing.scale.set(axes.x, axes.z, axes.y);
-    cryoMeridianRing.scale.set(axes.x, axes.y, axes.z);
 
     // 3. Update proximal cardia-anchoring balloon + visual lock highlight when anchored at GEJ
     const aAxes = solved.anchorSemiAxes;
     anchorBalloon.updateShape(aAxes, solved.anchorContactLocal);
-    anchorEquatorRing.scale.set(aAxes.x, aAxes.z, aAxes.y);
 
     const isAnchored = solved.feedback.anchorStatus === 'anchored_at_cardia';
     anchorBalloonMat.color.copy(isAnchored ? _colorAnchorLocked : _colorAnchorIdle);
@@ -752,6 +659,7 @@ export function buildBlizzardCryocatheter(
 
   return {
     root,
+    anchorGroup,
     customModelSlot,
     proceduralParts,
     shaftMesh,

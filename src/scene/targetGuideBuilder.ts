@@ -113,41 +113,7 @@ export function buildCardiaFundusTargetGuide(): TargetGuideHandles {
   ablationLine.renderOrder = 17;
   root.add(ablationLine);
 
-  // 3. Subtle Oblique 40 mm Target Equatorial Plane Disc (where big oblate balloon equator lies)
-  const discGeo = new THREE.RingGeometry(19.2, 20.6, 56);
-  const discFillGeo = new THREE.CircleGeometry(20.0, 56);
-  geos.push(discGeo, discFillGeo);
-
-  const discMat = new THREE.MeshBasicMaterial({
-    color: '#329FB5',
-    transparent: true,
-    opacity: 0.55,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
-  const discFillMat = new THREE.MeshBasicMaterial({
-    color: '#329FB5',
-    transparent: true,
-    opacity: 0.08,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
-  mats.push(discMat, discFillMat);
-
-  const planeGroup = new THREE.Group();
-  planeGroup.position.copy(frame.planeCenter);
-  planeGroup.quaternion.setFromUnitVectors(
-    new THREE.Vector3(0, 0, 1),
-    frame.planeNormal,
-  );
-  const discRing = new THREE.Mesh(discGeo, discMat);
-  discRing.renderOrder = 12;
-  const discFill = new THREE.Mesh(discFillGeo, discFillMat);
-  discFill.renderOrder = 11;
-  planeGroup.add(discRing, discFill);
-  root.add(planeGroup);
-
-  // 4. Landmark Anchor Dots (GEJ, 4 cm Fundus point, 4 cm Cardia point)
+  // 3. Landmark Anchor Dots (GEJ, 4 cm Fundus point, 4 cm Cardia point)
   const dotGeo = new THREE.SphereGeometry(1.45, 12, 10);
   geos.push(dotGeo);
   const dotMat = new THREE.MeshBasicMaterial({
@@ -177,7 +143,7 @@ export function buildCardiaFundusTargetGuide(): TargetGuideHandles {
     .addScaledVector(cardiaOutward, 11.5);
   const baseAblationMid = frame.planeCenter
     .clone()
-    .add(new THREE.Vector3(0, 0, 22));
+    .add(new THREE.Vector3(0, 0, 16));
 
   let currentHiatalShift = 0;
 
@@ -192,16 +158,10 @@ export function buildCardiaFundusTargetGuide(): TargetGuideHandles {
       bracketMat.color.set('#E2E8F0');
       ablationLineMat.color.set('#F8FAFC');
       dotMat.color.set('#F8FAFC');
-      discMat.color.set('#329FB5');
-      discFillMat.color.set('#329FB5');
-      discFillMat.opacity = 0.08;
     } else {
       bracketMat.color.set('#1E293B');
       ablationLineMat.color.set('#0F172A');
       dotMat.color.set('#0E7490');
-      discMat.color.set('#0E7490');
-      discFillMat.color.set('#0E7490');
-      discFillMat.opacity = 0.09;
     }
   };
 

@@ -1,0 +1,1786 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sedivention Blizzard — Nordhealth UI/UX Redesign Concepts (3 Versions)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    /* =========================================================================
+       NORDHEALTH DESIGN SYSTEM TOKENS (@nordhealth/tokens & @nordhealth/themes)
+       Faithful Light (default) & Dark Clinical Modes + WCAG 2.1 AA contrast
+       ========================================================================= */
+    :root {
+      /* Typography */
+      --n-font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --n-font-family-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+      /* Light Theme (Nordhealth Default: nord.css) */
+      --n-color-surface: #ffffff;
+      --n-color-surface-raised: #fafbfb;
+      --n-color-surface-lowered: #e6e8eb;
+      --n-color-surface-canvas: #fcfcfc;
+      --n-color-surface-background: #f7f7f8;
+      --n-color-nav-surface: #ffffff;
+      --n-color-overlay: rgba(15, 23, 42, 0.45);
+
+      --n-color-text: #161b22;
+      --n-color-text-weak: #4b5563;
+      --n-color-text-weaker: #6b7280;
+      --n-color-text-weakest: #9ca3af;
+      --n-color-text-on-accent: #ffffff;
+
+      --n-color-border: #e1e4e8;
+      --n-color-border-strong: #c9cfd6;
+
+      --n-color-accent: #3559c7;
+      --n-color-accent-hover: #2a47a3;
+      --n-color-accent-soft: rgba(53, 89, 199, 0.10);
+      --n-color-accent-border: rgba(53, 89, 199, 0.30);
+
+      /* Semantic Clinical Status Tokens */
+      --n-color-status-danger: #d24023;
+      --n-color-status-danger-bg: rgba(210, 64, 35, 0.10);
+      --n-color-status-danger-border: rgba(210, 64, 35, 0.30);
+      --n-color-status-warning: #b45309;
+      --n-color-status-warning-fill: #f6cd5a;
+      --n-color-status-warning-bg: rgba(246, 205, 90, 0.24);
+      --n-color-status-warning-border: rgba(180, 83, 9, 0.28);
+      --n-color-status-success: #1d8633;
+      --n-color-status-success-bg: rgba(29, 134, 51, 0.10);
+      --n-color-status-success-border: rgba(29, 134, 51, 0.28);
+      --n-color-status-info: #0369a1;
+      --n-color-status-info-bg: rgba(3, 105, 161, 0.10);
+      --n-color-status-info-border: rgba(3, 105, 161, 0.28);
+
+      /* Anatomical Stage Canvas */
+      --stage-bg: #eef2f6;
+      --stage-grid: rgba(15, 23, 42, 0.06);
+      --stage-hud-bg: rgba(255, 255, 255, 0.92);
+      --stage-label-bg: rgba(255, 255, 255, 0.94);
+
+      /* Shadows & Radii */
+      --n-shadow-card: 0 1px 2px rgba(16, 24, 40, 0.05), 0 1px 3px rgba(16, 24, 40, 0.04);
+      --n-shadow-pop: 0 10px 28px rgba(16, 24, 40, 0.12);
+      --n-radius-s: 4px;
+      --n-radius-m: 8px;
+      --n-radius-l: 12px;
+    }
+
+    html[data-theme="dark"] {
+      /* Dark Theme (Nordhealth Clinical Dark: nord-dark.css) */
+      --n-color-surface: #141923;
+      --n-color-surface-raised: #1b2230;
+      --n-color-surface-lowered: #0b0f17;
+      --n-color-surface-canvas: #0e131c;
+      --n-color-surface-background: #0b0f17;
+      --n-color-nav-surface: #111621;
+      --n-color-overlay: rgba(2, 6, 14, 0.72);
+
+      --n-color-text: #eef2f7;
+      --n-color-text-weak: #b3becd;
+      --n-color-text-weaker: #8694a8;
+      --n-color-text-weakest: #5c687a;
+      --n-color-text-on-accent: #ffffff;
+
+      --n-color-border: #263042;
+      --n-color-border-strong: #37445c;
+
+      --n-color-accent: #5c82f2;
+      --n-color-accent-hover: #7596f7;
+      --n-color-accent-soft: rgba(92, 130, 242, 0.16);
+      --n-color-accent-border: rgba(92, 130, 242, 0.40);
+
+      --n-color-status-danger: #f87171;
+      --n-color-status-danger-bg: rgba(248, 113, 113, 0.14);
+      --n-color-status-danger-border: rgba(248, 113, 113, 0.35);
+      --n-color-status-warning: #fbbf24;
+      --n-color-status-warning-fill: #fbbf24;
+      --n-color-status-warning-bg: rgba(251, 191, 36, 0.14);
+      --n-color-status-warning-border: rgba(251, 191, 36, 0.35);
+      --n-color-status-success: #34d399;
+      --n-color-status-success-bg: rgba(52, 211, 153, 0.13);
+      --n-color-status-success-border: rgba(52, 211, 153, 0.32);
+      --n-color-status-info: #38bdf8;
+      --n-color-status-info-bg: rgba(56, 189, 248, 0.14);
+      --n-color-status-info-border: rgba(56, 189, 248, 0.35);
+
+      --stage-bg: #080c14;
+      --stage-grid: rgba(148, 163, 184, 0.08);
+      --stage-hud-bg: rgba(20, 25, 35, 0.90);
+      --stage-label-bg: rgba(11, 15, 23, 0.92);
+
+      --n-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.35);
+      --n-shadow-pop: 0 14px 36px rgba(0, 0, 0, 0.55);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      font-family: var(--n-font-family);
+      background: var(--n-color-surface-background);
+      color: var(--n-color-text);
+      -webkit-font-smoothing: antialiased;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+
+    .mono {
+      font-family: var(--n-font-family-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* =========================================================================
+       META SHELL BAR: Switch between Version 1 / 2 / 3 / Comparison + Theme
+       ========================================================================= */
+    .meta-bar {
+      height: 46px;
+      background: var(--n-color-surface-lowered);
+      border-bottom: 1px solid var(--n-color-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      gap: 12px;
+      position: relative;
+      z-index: 60;
+    }
+    .meta-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--n-color-text-weak);
+      white-space: nowrap;
+    }
+    .nord-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--n-color-accent-soft);
+      color: var(--n-color-accent);
+      border: 1px solid var(--n-color-accent-border);
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .version-tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--n-color-surface);
+      border: 1px solid var(--n-color-border);
+      padding: 3px;
+      border-radius: var(--n-radius-m);
+      overflow-x: auto;
+    }
+    .version-tab {
+      border: 0;
+      background: transparent;
+      color: var(--n-color-text-weak);
+      font-family: var(--n-font-family);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 11px;
+      border-radius: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+    .version-tab:hover { color: var(--n-color-text); background: var(--n-color-surface-background); }
+    .version-tab.active {
+      background: var(--n-color-accent);
+      color: var(--n-color-text-on-accent);
+      font-weight: 600;
+    }
+    .meta-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* =========================================================================
+       SHARED NORDHEALTH COMPONENT PRIMITIVES
+       ========================================================================= */
+    .n-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: var(--n-radius-m);
+      font-family: var(--n-font-family);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      border: 1px solid var(--n-color-border);
+      background: var(--n-color-surface);
+      color: var(--n-color-text);
+      transition: all 0.14s ease;
+      white-space: nowrap;
+    }
+    .n-btn:hover { border-color: var(--n-color-border-strong); background: var(--n-color-surface-raised); }
+    .n-btn-primary {
+      background: var(--n-color-accent);
+      border-color: var(--n-color-accent);
+      color: var(--n-color-text-on-accent);
+      font-weight: 600;
+    }
+    .n-btn-primary:hover { background: var(--n-color-accent-hover); border-color: var(--n-color-accent-hover); }
+    .n-btn-sm { height: 28px; padding: 0 9px; font-size: 12px; }
+    .n-btn.is-active {
+      background: var(--n-color-accent-soft);
+      border-color: var(--n-color-accent-border);
+      color: var(--n-color-accent);
+      font-weight: 600;
+    }
+
+    .n-card {
+      background: var(--n-color-surface);
+      border: 1px solid var(--n-color-border);
+      border-radius: var(--n-radius-m);
+      box-shadow: var(--n-shadow-card);
+    }
+    .n-card-header {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--n-color-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .n-card-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--n-color-text);
+      letter-spacing: -0.01em;
+    }
+    .n-card-subtitle {
+      font-size: 11.5px;
+      color: var(--n-color-text-weaker);
+    }
+
+    .n-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1.3;
+      white-space: nowrap;
+      border: 1px solid transparent;
+    }
+    .n-badge-danger {
+      background: var(--n-color-status-danger-bg);
+      color: var(--n-color-status-danger);
+      border-color: var(--n-color-status-danger-border);
+    }
+    .n-badge-warning {
+      background: var(--n-color-status-warning-bg);
+      color: var(--n-color-status-warning);
+      border-color: var(--n-color-status-warning-border);
+    }
+    .n-badge-success {
+      background: var(--n-color-status-success-bg);
+      color: var(--n-color-status-success);
+      border-color: var(--n-color-status-success-border);
+    }
+    .n-badge-info {
+      background: var(--n-color-status-info-bg);
+      color: var(--n-color-status-info);
+      border-color: var(--n-color-status-info-border);
+    }
+    .n-badge-neutral {
+      background: var(--n-color-surface-background);
+      color: var(--n-color-text-weak);
+      border-color: var(--n-color-border);
+    }
+
+    .n-select {
+      height: 30px;
+      padding: 0 10px;
+      border-radius: var(--n-radius-m);
+      border: 1px solid var(--n-color-border);
+      background: var(--n-color-surface);
+      color: var(--n-color-text);
+      font-family: var(--n-font-family);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    input[type="range"].n-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: var(--n-color-surface-lowered);
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"].n-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--n-color-accent);
+      border: 2px solid var(--n-color-surface);
+      box-shadow: 0 1px 3px rgba(0,0,0,0.25);
+    }
+
+    /* =========================================================================
+       APP WORKSPACE CONTAINER
+       ========================================================================= */
+    .app-shell {
+      height: calc(100vh - 46px);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Nordhealth Top Clinical Header (Shared Structure across V1/V2/V3) */
+    .clinical-header {
+      height: 52px;
+      flex-shrink: 0;
+      background: var(--n-color-nav-surface);
+      border-bottom: 1px solid var(--n-color-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      gap: 12px;
+    }
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      background: var(--n-color-accent);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 13px;
+      flex-shrink: 0;
+    }
+    .brand-title {
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      white-space: nowrap;
+    }
+    .brand-sub {
+      font-size: 11.5px;
+      color: var(--n-color-text-weaker);
+      white-space: nowrap;
+    }
+    .header-center {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .segmented {
+      display: inline-flex;
+      background: var(--n-color-surface-background);
+      border: 1px solid var(--n-color-border);
+      padding: 2px;
+      border-radius: var(--n-radius-m);
+      gap: 2px;
+    }
+    .seg-btn {
+      border: 0;
+      background: transparent;
+      color: var(--n-color-text-weak);
+      font-family: var(--n-font-family);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .seg-btn.active {
+      background: var(--n-color-surface);
+      color: var(--n-color-text);
+      font-weight: 600;
+      box-shadow: var(--n-shadow-card);
+    }
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    /* =========================================================================
+       3D INTERACTIVE PROXIMITY ANATOMY STAGE (Shared Simulation Canvas)
+       ========================================================================= */
+    .stage-wrap {
+      position: relative;
+      flex: 1;
+      background: var(--stage-bg);
+      background-image:
+        linear-gradient(to right, var(--stage-grid) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--stage-grid) 1px, transparent 1px);
+      background-size: 28px 28px;
+      overflow: hidden;
+      min-height: 0;
+    }
+    .stage-svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+      user-select: none;
+    }
+    .stage-hud-top-left {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      z-index: 10;
+    }
+    .hud-pill {
+      background: var(--stage-hud-bg);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--n-color-border);
+      border-radius: var(--n-radius-m);
+      padding: 6px 10px;
+      box-shadow: var(--n-shadow-card);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+    }
+    .heatmap-legend {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      color: var(--n-color-text-weak);
+    }
+    .heatmap-bar {
+      width: 110px;
+      height: 8px;
+      border-radius: 999px;
+      border: 1px solid var(--n-color-border);
+    }
+    .heatmap-bar.dist-mode {
+      background: linear-gradient(90deg, #d24023 0%, #f59e0b 32%, #1d8633 70%, #94a3b8 100%);
+    }
+    .heatmap-bar.temp-mode {
+      background: linear-gradient(90deg, #0284c7 0%, #38bdf8 35%, #f59e0b 68%, #d24023 100%);
+    }
+
+    /* =========================================================================
+       VERSION 1: SPATIAL SAFETY WORKBENCH (Stage + Persistent Right Rail)
+       ========================================================================= */
+    .v1-body {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 410px;
+      min-height: 0;
+    }
+    .v1-stage-col {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+    }
+    .v1-bottom-dock {
+      position: absolute;
+      bottom: 12px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--stage-hud-bg);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--n-color-border);
+      border-radius: var(--n-radius-l);
+      padding: 10px 14px;
+      box-shadow: var(--n-shadow-pop);
+      z-index: 15;
+    }
+    .v1-rail {
+      background: var(--n-color-surface);
+      border-left: 1px solid var(--n-color-border);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      padding: 12px 14px;
+      background: var(--n-color-surface-background);
+      border-bottom: 1px solid var(--n-color-border);
+    }
+    .kpi-box {
+      background: var(--n-color-surface);
+      border: 1px solid var(--n-color-border);
+      border-radius: var(--n-radius-m);
+      padding: 8px 10px;
+    }
+    .kpi-label { font-size: 11px; color: var(--n-color-text-weaker); font-weight: 500; }
+    .kpi-val { font-size: 16px; font-weight: 700; margin-top: 2px; letter-spacing: -0.02em; }
+
+    .rail-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px 14px;
+    }
+    .struct-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 6px 10px;
+      padding: 9px 10px;
+      border-radius: var(--n-radius-m);
+      border: 1px solid var(--n-color-border);
+      background: var(--n-color-surface);
+      margin-bottom: 7px;
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+    .struct-row:hover { border-color: var(--n-color-border-strong); background: var(--n-color-surface-raised); }
+    .struct-row.selected {
+      border-color: var(--n-color-accent);
+      background: var(--n-color-accent-soft);
+    }
+    .dist-track {
+      grid-column: 1 / -1;
+      height: 5px;
+      border-radius: 999px;
+      background: var(--n-color-surface-lowered);
+      overflow: hidden;
+    }
+    .dist-fill { height: 100%; border-radius: 999px; transition: width 0.2s ease; }
+
+    /* Progressive Disclosure Popover */
+    .drawer-popover {
+      position: absolute;
+      bottom: 76px;
+      right: 12px;
+      width: 340px;
+      background: var(--n-color-surface);
+      border: 1px solid var(--n-color-border);
+      border-radius: var(--n-radius-l);
+      box-shadow: var(--n-shadow-pop);
+      padding: 14px;
+      z-index: 25;
+      display: none;
+    }
+    .drawer-popover.open { display: block; }
+
+    /* =========================================================================
+       VERSION 2: 360° PROXIMITY RADAR & FOCUS CANVAS
+       ========================================================================= */
+    .v2-body {
+      flex: 1;
+      position: relative;
+      display: flex;
+      min-height: 0;
+    }
+    .v2-radar-panel {
+      position: absolute;
+      top: 62px;
+      left: 14px;
+      width: 296px;
+      background: var(--stage-hud-bg);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--n-color-border);
+      border-radius: var(--n-radius-l);
+      box-shadow: var(--n-shadow-pop);
+      z-index: 15;
+      overflow: hidden;
+    }
+    .v2-inspector {
+      position: absolute;
+      top: 14px;
+      right: 14px;
+      width: 320px;
+      background: var(--stage-hud-bg);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--n-color-border);
+      border-radius: var(--n-radius-l);
+      box-shadow: var(--n-shadow-pop);
+      z-index: 15;
+      overflow: hidden;
+    }
+    .v2-bottom-pill {
+      position: absolute;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(760px, calc(100% - 28px));
+      background: var(--stage-hud-bg);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--n-color-border);
+      border-radius: 999px;
+      padding: 8px 18px;
+      box-shadow: var(--n-shadow-pop);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      z-index: 15;
+    }
+
+    /* =========================================================================
+       VERSION 3: MODULAR MULTI-PANE CLINICAL SUITE (3D + CT + MATRIX + ACCORDION)
+       ========================================================================= */
+    .v3-body {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+      gap: 12px;
+      padding: 12px;
+      background: var(--n-color-surface-background);
+      min-height: 0;
+      overflow: hidden;
+    }
+    .v3-left-col {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-height: 0;
+    }
+    .v3-right-col {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-height: 0;
+      overflow-y: auto;
+    }
+    .n-table-wrap {
+      overflow-y: auto;
+      max-height: 280px;
+    }
+    table.n-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+    table.n-table th {
+      position: sticky;
+      top: 0;
+      background: var(--n-color-surface-background);
+      color: var(--n-color-text-weaker);
+      font-weight: 600;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      padding: 8px 12px;
+      text-align: left;
+      border-bottom: 1px solid var(--n-color-border);
+    }
+    table.n-table td {
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--n-color-border);
+      vertical-align: middle;
+    }
+    table.n-table tr { cursor: pointer; transition: background 0.1s; }
+    table.n-table tbody tr:hover { background: var(--n-color-surface-raised); }
+    table.n-table tbody tr.selected { background: var(--n-color-accent-soft); }
+
+    .accordion-head {
+      width: 100%;
+      border: 0;
+      background: transparent;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: var(--n-color-text);
+      font-family: var(--n-font-family);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    /* =========================================================================
+       COMPARISON MATRIX VIEW
+       ========================================================================= */
+    .compare-view {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px;
+      background: var(--n-color-surface-background);
+    }
+    .compare-grid {
+      max-width: 1200px;
+      margin: 0 auto;
+      display: grid;
+      gap: 18px;
+    }
+    .compare-cols {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+    }
+
+    /* Helpers */
+    .hidden { display: none !important; }
+    .flex-row { display: flex; align-items: center; gap: 8px; }
+    .flex-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .text-weak { color: var(--n-color-text-weak); }
+    .text-weaker { color: var(--n-color-text-weaker); }
+    .text-xs { font-size: 11.5px; }
+    .text-sm { font-size: 12.5px; }
+
+    @media (max-width: 1060px) {
+      .v1-body { grid-template-columns: 1fr 340px; }
+      .v3-body { grid-template-columns: 1fr; overflow-y: auto; }
+      .compare-cols { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <!-- TOP DESIGN COMPARISON BAR -->
+  <div class="meta-bar">
+    <div class="meta-brand">
+      <span class="nord-pill">Nordhealth DS</span>
+      <span>Follow Your Gut / Sedivention Blizzard · Frontend Redesign</span>
+    </div>
+
+    <div class="version-tabs" role="tablist" aria-label="Redesign versions">
+      <button class="version-tab active" data-view="v1">V1 · Spatial Safety Workbench</button>
+      <button class="version-tab" data-view="v2">V2 · 360° Proximity Radar</button>
+      <button class="version-tab" data-view="v3">V3 · Modular Clinical Suite</button>
+      <button class="version-tab" data-view="compare">Feature Audit &amp; Comparison</button>
+    </div>
+
+    <div class="meta-actions">
+      <button class="n-btn n-btn-sm" id="themeToggleBtn" title="Toggle Nordhealth Light / Dark Theme">
+        <span id="themeIcon">◐</span>
+        <span id="themeLabel">Dark Mode</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- MAIN APPLICATION SHELL -->
+  <div class="app-shell">
+    <!-- SHARED CLINICAL HEADER (Nordhealth Pattern) -->
+    <header class="clinical-header" id="sharedHeader">
+      <div class="header-left">
+        <div class="brand-mark">SB</div>
+        <div>
+          <div class="brand-title">Sedivention Blizzard</div>
+          <div class="brand-sub">Gastric Proximity &amp; Cryo-Safety Planner</div>
+        </div>
+
+        <select class="n-select" id="cohortSelect" aria-label="Patient Anatomy Variant">
+          <option value="standard">Case 01 · Standard Anatomy (BMI 36)</option>
+          <option value="hepatomegaly">Case 02 · Enlarged Left Liver Lobe (BMI 41)</option>
+          <option value="hiatal_hernia">Case 03 · Sliding Hiatal Hernia (+16 mm)</option>
+          <option value="thin_wall">Case 04 · Thin Gastric Wall (-3.5 mm buffer)</option>
+          <option value="displaced_spleen">Case 05 · Displaced Spleen (Medial)</option>
+        </select>
+      </div>
+
+      <div class="header-center">
+        <div class="segmented" id="cameraSegmented">
+          <button class="seg-btn active" data-cam="surgical">3D Surgical</button>
+          <button class="seg-btn" data-cam="axial">Axial CT</button>
+          <button class="seg-btn" data-cam="coronal">Coronal CT</button>
+          <button class="seg-btn" data-cam="endoluminal">Endoluminal</button>
+        </div>
+      </div>
+
+      <div class="header-right">
+        <div class="segmented" id="heatmapModeSeg" title="Switch 3D Heatmap Overlay">
+          <button class="seg-btn active" data-hm="distance">Proximity Heatmap (mm)</button>
+          <button class="seg-btn" data-hm="thermal">Thermal (°C) · Opt.</button>
+        </div>
+        <button class="n-btn n-btn-sm" id="cadBtn">Import CAD / GLB</button>
+      </div>
+    </header>
+
+    <!-- =======================================================================
+         VERSION 1: SPATIAL SAFETY WORKBENCH
+         ======================================================================= -->
+    <section class="v1-body" id="view-v1">
+      <div class="v1-stage-col">
+        <div class="stage-wrap" id="stageHostV1"></div>
+
+        <!-- Slim Floating Placement Bar -->
+        <div class="v1-bottom-dock">
+          <div class="flex-row" style="flex: 1.3; min-width: 170px;">
+            <span class="text-xs text-weak" style="white-space:nowrap; font-weight:600;">Cardia–Fundus</span>
+            <input type="range" class="n-slider" id="v1PathSlider" min="0" max="100" value="50" />
+            <span class="mono text-xs" id="v1PathVal" style="min-width:34px;">50%</span>
+          </div>
+
+          <div class="flex-row" style="flex: 1.1; min-width: 165px;">
+            <span class="text-xs text-weak" style="white-space:nowrap; font-weight:600;">Balloon</span>
+            <input type="range" class="n-slider" id="v1SizeSlider" min="20" max="100" value="100" />
+            <span class="mono text-xs" id="v1SizeVal" style="white-space:nowrap;">40×40 mm</span>
+          </div>
+
+          <div class="flex-row">
+            <button class="n-btn n-btn-sm is-active" id="v1CalipersBtn">Calipers</button>
+            <button class="n-btn n-btn-sm" id="v1LayersBtn">Organs (15)</button>
+            <button class="n-btn n-btn-sm" id="v1ThermalDrawerBtn">Cryo Temp (Optional)</button>
+          </div>
+        </div>
+
+        <!-- Progressive Disclosure Drawer (Thermal + Layers) -->
+        <div class="drawer-popover" id="v1Popover">
+          <div class="flex-between" style="margin-bottom:10px;">
+            <strong class="text-sm" id="v1PopoverTitle">Optional Thermal Simulation</strong>
+            <button class="n-btn n-btn-sm" id="v1PopoverClose">Close</button>
+          </div>
+          <div id="v1PopoverBody"></div>
+        </div>
+      </div>
+
+      <!-- Persistent Right Proximity & Vessel Risk Rail -->
+      <aside class="v1-rail">
+        <div class="kpi-strip">
+          <div class="kpi-box">
+            <div class="kpi-label">Nearest Risk</div>
+            <div class="kpi-val mono" id="v1KpiNearest">-- mm</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">Danger / Caution</div>
+            <div class="kpi-val mono" id="v1KpiCounts">--</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">Lumen Status</div>
+            <div class="kpi-val" id="v1KpiLumen" style="font-size:13px;">--</div>
+          </div>
+        </div>
+
+        <div class="n-card-header">
+          <div>
+            <div class="n-card-title">Organs, Vessels &amp; Nerves Clearance</div>
+            <div class="n-card-subtitle">Sorted closest-first from balloon outer wall</div>
+          </div>
+          <select class="n-select" id="v1FilterSelect" style="height:26px; font-size:11.5px;">
+            <option value="all">All Tracked (11)</option>
+            <option value="risk">At Risk (≤15 mm)</option>
+            <option value="vessels">Vessels &amp; Nerves</option>
+          </select>
+        </div>
+
+        <div class="rail-scroll" id="v1StructureList"></div>
+      </aside>
+    </section>
+
+    <!-- =======================================================================
+         VERSION 2: 360° PROXIMITY RADAR & FOCUS CANVAS
+         ======================================================================= -->
+    <section class="v2-body hidden" id="view-v2">
+      <div class="stage-wrap" id="stageHostV2"></div>
+
+      <!-- Left Polar Proximity Radar Card -->
+      <div class="v2-radar-panel">
+        <div class="n-card-header">
+          <div>
+            <div class="n-card-title">360° Proximity Radar</div>
+            <div class="n-card-subtitle">Rings: 5 mm · 15 mm · 30 mm · 50 mm</div>
+          </div>
+          <span class="n-badge n-badge-info mono" id="v2RiskSummaryBadge">Scanning</span>
+        </div>
+        <div style="padding:10px 12px 12px;">
+          <svg id="v2RadarSvg" viewBox="0 0 260 250" style="width:100%; display:block;"></svg>
+          <div class="flex-between text-xs text-weaker" style="margin-top:6px;">
+            <span>● Danger ≤5 mm</span>
+            <span>▲ Caution ≤15 mm</span>
+            <span>◆ Target Vagus</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Focused Structure Inspector Card -->
+      <div class="v2-inspector">
+        <div class="n-card-header">
+          <div>
+            <div class="n-card-title" id="v2InspTitle">Select Organ or Vessel</div>
+            <div class="n-card-subtitle" id="v2InspCat">Click 3D structure or radar node</div>
+          </div>
+          <span class="n-badge n-badge-neutral" id="v2InspBadge">--</span>
+        </div>
+        <div style="padding:12px 14px; display:grid; gap:10px;">
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <div class="kpi-box">
+              <div class="kpi-label">Surface Clearance</div>
+              <div class="kpi-val mono" id="v2InspDist">-- mm</div>
+            </div>
+            <div class="kpi-box">
+              <div class="kpi-label">Est. Temp (Optional)</div>
+              <div class="kpi-val mono" id="v2InspTemp">-- °C</div>
+            </div>
+          </div>
+          <p class="text-xs text-weak" id="v2InspNote" style="line-height:1.45;"></p>
+          <div style="border-top:1px solid var(--n-color-border); padding-top:8px;">
+            <div class="text-xs" style="font-weight:600; margin-bottom:6px;">Top 4 Closest Structures</div>
+            <div id="v2TopFour" style="display:grid; gap:4px;"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Floating Pill Controller -->
+      <div class="v2-bottom-pill">
+        <div class="flex-row" style="flex:1;">
+          <span class="text-xs text-weak" style="font-weight:600; white-space:nowrap;">Path</span>
+          <input type="range" class="n-slider" id="v2PathSlider" min="0" max="100" value="50" />
+          <span class="mono text-xs" id="v2PathVal">50%</span>
+        </div>
+        <div class="flex-row" style="flex:1;">
+          <span class="text-xs text-weak" style="font-weight:600; white-space:nowrap;">Balloon</span>
+          <input type="range" class="n-slider" id="v2SizeSlider" min="20" max="100" value="100" />
+          <span class="mono text-xs" id="v2SizeVal">40mm</span>
+        </div>
+        <div class="flex-row">
+          <button class="n-btn n-btn-sm is-active" id="v2IsolateBtn">Focus Isolate</button>
+          <button class="n-btn n-btn-sm" id="v2CycleBtn">180s Freeze</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- =======================================================================
+         VERSION 3: MODULAR MULTI-PANE CLINICAL SUITE
+         ======================================================================= -->
+    <section class="v3-body hidden" id="view-v3">
+      <!-- Left: Primary 3D Viewport Card + Inline Placement Strip -->
+      <div class="v3-left-col">
+        <div class="n-card" style="flex:1; display:flex; flex-direction:column; min-height:0; overflow:hidden;">
+          <div class="n-card-header">
+            <div>
+              <div class="n-card-title">3D Upper Abdominal Proximity Stage</div>
+              <div class="n-card-subtitle">Drag balloon directly or scrub lumen path · Heatmap active</div>
+            </div>
+            <div class="flex-row">
+              <span class="n-badge n-badge-info" id="v3LumenBadge">Inside Lumen</span>
+              <span class="n-badge n-badge-neutral mono" id="v3BalloonBadge">40×40 mm</span>
+            </div>
+          </div>
+          <div class="stage-wrap" id="stageHostV3" style="border-radius:0;"></div>
+          <div style="padding:10px 14px; border-top:1px solid var(--n-color-border); display:flex; align-items:center; gap:16px; background:var(--n-color-surface);">
+            <div class="flex-row" style="flex:1;">
+              <span class="text-xs text-weak" style="font-weight:600; white-space:nowrap;">Cardia–Fundus</span>
+              <input type="range" class="n-slider" id="v3PathSlider" min="0" max="100" value="50" />
+              <span class="mono text-xs" id="v3PathVal">50%</span>
+            </div>
+            <div class="flex-row" style="flex:1;">
+              <span class="text-xs text-weak" style="font-weight:600; white-space:nowrap;">Inflation</span>
+              <input type="range" class="n-slider" id="v3SizeSlider" min="20" max="100" value="100" />
+              <span class="mono text-xs" id="v3SizeVal">100%</span>
+            </div>
+            <button class="n-btn n-btn-sm n-btn-primary" id="v3ResetBtn">Optimal Seat</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Stacked Nordhealth Cards (CT Slice + Proximity Table + Collapsible Thermal) -->
+      <div class="v3-right-col">
+        <!-- Card 1: Synchronized 2D CT Cross-Section -->
+        <div class="n-card">
+          <div class="n-card-header">
+            <div>
+              <div class="n-card-title">Synchronized Axial Cross-Section &amp; Proximity Rings</div>
+              <div class="n-card-subtitle">5 mm (Danger) · 15 mm (Caution) · Major Vessels Highlighted</div>
+            </div>
+            <span class="mono text-xs text-weaker" id="v3SlicePosLabel">Y = 142 mm</span>
+          </div>
+          <div style="padding:10px 14px; display:grid; grid-template-columns:190px 1fr; gap:14px; align-items:center;">
+            <svg id="v3CtSvg" viewBox="0 0 180 128" style="width:100%; border-radius:6px; border:1px solid var(--n-color-border); background:#070b12;"></svg>
+            <div style="display:grid; gap:8px;">
+              <div class="flex-between">
+                <span class="text-xs text-weak">Critical Risk (≤5 mm)</span>
+                <span class="n-badge n-badge-danger mono" id="v3DangerCount">0</span>
+              </div>
+              <div class="flex-between">
+                <span class="text-xs text-weak">Caution Buffer (5–15 mm)</span>
+                <span class="n-badge n-badge-warning mono" id="v3CautionCount">0</span>
+              </div>
+              <div class="flex-between">
+                <span class="text-xs text-weak">Nearest Major Vessel</span>
+                <span class="mono text-xs" id="v3VesselMin" style="font-weight:600;">-- mm</span>
+              </div>
+              <div class="flex-between">
+                <span class="text-xs text-weak">Target Vagal Distance</span>
+                <span class="mono text-xs" id="v3VagusMin" style="font-weight:600;">-- mm</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Card 2: Sortable Proximity & Risk Matrix -->
+        <div class="n-card" style="flex:1; display:flex; flex-direction:column; min-height:220px;">
+          <div class="n-card-header">
+            <div class="n-card-title">Proximity &amp; Collateral Risk Matrix</div>
+            <div class="segmented" id="v3TableFilter">
+              <button class="seg-btn active" data-f="all">All</button>
+              <button class="seg-btn" data-f="risk">≤15 mm</button>
+              <button class="seg-btn" data-f="vessels">Vessels</button>
+              <button class="seg-btn" data-f="nerves">Nerves</button>
+            </div>
+          </div>
+          <div class="n-table-wrap">
+            <table class="n-table">
+              <thead>
+                <tr>
+                  <th>Structure</th>
+                  <th>Clearance</th>
+                  <th>Proximity Bar</th>
+                  <th>Risk</th>
+                </tr>
+              </thead>
+              <tbody id="v3TableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Card 3: Secondary Collapsible Accordion (Thermal Physics — Optional) -->
+        <div class="n-card">
+          <button class="accordion-head" id="v3ThermalAccBtn">
+            <span>Optional · Cryo-Thermal Simulation (0–360 s &amp; Isotherms)</span>
+            <span class="mono text-xs text-weaker" id="v3ThermalAccSummary">180 s · Collapsed ▾</span>
+          </button>
+          <div id="v3ThermalAccBody" class="hidden" style="padding:0 14px 12px; border-top:1px solid var(--n-color-border);">
+            <div style="padding-top:10px; display:grid; gap:8px;">
+              <div class="flex-between">
+                <span class="text-xs text-weak">Freeze Duration</span>
+                <span class="mono text-xs" id="v3FreezeLabel">180 s / 360 s</span>
+              </div>
+              <input type="range" class="n-slider" id="v3FreezeSlider" min="0" max="360" step="10" value="180" />
+              <div class="flex-between text-xs text-weaker mono">
+                <span>2mm: -41.4°C</span>
+                <span>4mm: -33.0°C</span>
+                <span>6mm: +8.0°C</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =======================================================================
+         FEATURE AUDIT & 3-VERSION COMPARISON MATRIX
+         ======================================================================= -->
+    <section class="compare-view hidden" id="view-compare">
+      <div class="compare-grid">
+        <div class="n-card" style="padding:18px 20px;">
+          <h2 style="font-size:17px; font-weight:700; margin-bottom:6px;">Clinical Feature Audit &amp; Nordhealth UI/UX Rationale</h2>
+          <p class="text-sm text-weak" style="max-width:78ch;">
+            Based on clinician feedback ("primarily check distances of nearby organs, vessels, and structures prone to risk, plus a proximity heatmap; temperature is secondary/good-to-have") and Nordhealth Design System principles (WCAG 2.1 AA, calm clinical surfaces, Light/Dark themes, progressive disclosure).
+          </p>
+        </div>
+
+        <div class="compare-cols">
+          <div class="n-card" style="padding:16px;">
+            <span class="n-badge n-badge-success" style="margin-bottom:8px;">Keep &amp; Elevate (Primary)</span>
+            <h3 style="font-size:14px; font-weight:600; margin-bottom:8px;">Core Doctor Workflow</h3>
+            <ul class="text-xs text-weak" style="display:grid; gap:6px; padding-left:16px;">
+              <li><strong>Surface-to-Surface Distance Matrix (mm)</strong> — promoted out of hidden Tab 3 into persistent view.</li>
+              <li><strong>Major Vessels Tracking</strong> — Aorta, Celiac Trunk, Splenic &amp; Left Gastric Vessels promoted from untracked "reference" to tracked risk structures.</li>
+              <li><strong>Distance Proximity Heatmap</strong> — 3D organ surface coloring driven directly by mm clearance (0–5 mm Crimson, 5–15 mm Amber, &gt;15 mm Safe).</li>
+              <li><strong>3D Caliper Lines + Click-to-Inspect</strong> — live shortest-distance lines from balloon wall to structure.</li>
+              <li><strong>Patient Anatomy Variants</strong> — 5 cohorts (Standard, Enlarged Liver, Hiatal Hernia, Thin Wall, Displaced Spleen).</li>
+              <li><strong>Cardia–Fundus Path &amp; Balloon Size</strong> — streamlined 2-slider placement + 3D drag.</li>
+            </ul>
+          </div>
+
+          <div class="n-card" style="padding:16px;">
+            <span class="n-badge n-badge-warning" style="margin-bottom:8px;">Demote to Secondary (Optional)</span>
+            <h3 style="font-size:14px; font-weight:600; margin-bottom:8px;">"Good-to-Have" Controls</h3>
+            <ul class="text-xs text-weak" style="display:grid; gap:6px; padding-left:16px;">
+              <li><strong>Cryo-Freezing Timer (0–360 s) &amp; Play/Pause</strong> — moved into an optional collapsible drawer/accordion.</li>
+              <li><strong>Isotherm Shells (-40 / -20 / 0 °C) &amp; Cryo Curve SVG</strong> — available on demand when switching heatmap from Proximity (mm) to Thermal (°C).</li>
+              <li><strong>CT Slice Cross-Section (Axial/Coronal/Sagittal)</strong> — integrated cleanly as a toggleable card or synchronized view instead of floating over the 3D scene.</li>
+              <li><strong>Per-Organ Opacity Matrix (15 sliders)</strong> — grouped behind an "Organs (15)" popover with quick presets (Vessels Only, Nerves Only, All).</li>
+              <li><strong>CAD / GLB Import &amp; Alignment Calibration</strong> — kept cleanly in a header modal.</li>
+            </ul>
+          </div>
+
+          <div class="n-card" style="padding:16px;">
+            <span class="n-badge n-badge-danger" style="margin-bottom:8px;">Remove / Hide from Clinical UI</span>
+            <h3 style="font-size:14px; font-weight:600; margin-bottom:8px;">Engineering &amp; Demo Clutter</h3>
+            <ul class="text-xs text-weak" style="display:grid; gap:6px; padding-left:16px;">
+              <li><strong>Adaption Labs JSON Telemetry Preview &amp; JS Event Hook</strong> (<code>window.__BLIZZARD_TELEMETRY__</code>) — developer/hackathon artifact; keep in console/debug mode only.</li>
+              <li><strong>Raw X / Y / Z Millimeter Coordinate Sliders</strong> — redundant with 3D Drag Gizmo + Cardia–Fundus Spline slider; confuses clinicians.</li>
+              <li><strong>Auto-Play 5-Step Demo Bar</strong> — marketing/demo chrome; move to a subtle Help/Demo menu item.</li>
+              <li><strong>4 Overlapping Bottom Tabs</strong> — replaced by persistent spatial hierarchy so critical proximity data is never buried.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="n-card" style="padding:16px 20px;">
+          <h3 style="font-size:14px; font-weight:600; margin-bottom:10px;">Which Version Fits Best?</h3>
+          <table class="n-table">
+            <thead>
+              <tr>
+                <th>Version</th>
+                <th>Best Use Case</th>
+                <th>Strength</th>
+                <th>Trade-off</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>V1 · Spatial Safety Workbench</strong></td>
+                <td>Daily pre-op planning &amp; fast risk checking</td>
+                <td>Zero hidden distances, calm Nordhealth Light/Dark rail, progressive disclosure for temp/layers</td>
+                <td>3D canvas shares width (~68%) with right rail</td>
+              </tr>
+              <tr>
+                <td><strong>V2 · 360° Proximity Radar</strong></td>
+                <td>Maximum 3D anatomy visibility + instant spatial awareness</td>
+                <td>Full-bleed 3D stage; polar radar shows all organ/vessel distances visually in &lt;1 sec</td>
+                <td>Requires clicking radar/organ to read full table notes</td>
+              </tr>
+              <tr>
+                <td><strong>V3 · Modular Clinical Suite</strong></td>
+                <td>Radiology / multi-disciplinary review &amp; CT correlation</td>
+                <td>Shows 3D + 2D CT rings + filterable table simultaneously in crisp Nordhealth cards</td>
+                <td>Higher visual density (best on 1440px+ monitors)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    /* =========================================================================
+       INTERACTIVE PROXIMITY SIMULATION ENGINE (SHARED ACROSS V1, V2, V3)
+       Drives live mm clearances, vessels, heatmap coloring, CT slice & radar!
+       ========================================================================= */
+    const COHORTS = {
+      standard:         { liverShift: [0, 0],   hiatalY: 0,   spleenShift: 0,  wallOffset: 0 },
+      hepatomegaly:     { liverShift: [24, 14], hiatalY: 0,   spleenShift: 0,  wallOffset: 0 },
+      hiatal_hernia:    { liverShift: [4, 2],   hiatalY: -16, spleenShift: 0,  wallOffset: 0 },
+      thin_wall:        { liverShift: [4, 2],   hiatalY: -2,  spleenShift: -4, wallOffset: -3.5 },
+      displaced_spleen: { liverShift: [0, 0],   hiatalY: 0,   spleenShift: -22,wallOffset: 0 },
+    };
+
+    // Base anatomical coordinates in shared 2.5D clinical stage (1 unit ~ 0.65 mm)
+    const STRUCTURES = [
+      { id: 'vagus_anterior',  label: 'Anterior Vagal Trunk',     short: 'Ant. Vagus',    cat: 'target_nerve', angle: -50, basePos: [255, 165], r: 7,  note: 'Primary therapeutic target along anterior cardia/fundus (ideal 2–4 mm).' },
+      { id: 'vagus_posterior', label: 'Posterior Vagal Trunk',    short: 'Post. Vagus',   cat: 'target_nerve', angle: 125, basePos: [232, 185], r: 7,  note: 'Primary therapeutic target along posterior esophageal-fundic junction.' },
+      { id: 'vessels_celiac',  label: 'Celiac Trunk & Splenic Artery', short: 'Celiac / Splenic A.', cat: 'vessel', angle: 155, basePos: [215, 224], r: 10, note: 'Major arterial vessel cluster posterior to stomach; high-priority collateral protection.' },
+      { id: 'vessels_gastric', label: 'Left Gastric Vessels',     short: 'L. Gastric V.', cat: 'vessel',       angle: -105,basePos: [210, 152], r: 8,  note: 'Lesser curvature vascular arcade near cardia; monitor vessel wall clearance.' },
+      { id: 'vessels_aorta',   label: 'Abdominal Aorta',          short: 'Aorta',         cat: 'vessel',       angle: 175, basePos: [188, 210], r: 13, note: 'High-flow posterior arterial landmark acting as deep thermal boundary.' },
+      { id: 'diaphragm',       label: 'Left Hemidiaphragm',       short: 'Diaphragm',     cat: 'risk_organ',   angle: -80, basePos: [262, 118], r: 18, note: 'Superior dome closely abutting gastric fundus; risk rises on cranial shift.' },
+      { id: 'phrenic_l',       label: 'Left Phrenic Nerve',       short: 'Phrenic N.',    cat: 'risk_nerve',   angle: -65, basePos: [275, 108], r: 6,  note: 'Motor nerve on superior hemidiaphragm; preserve ≥10 mm clearance.' },
+      { id: 'esophagus',       label: 'Abdominal Esophagus (GEJ)',short: 'Esophagus',     cat: 'risk_organ',   angle: -135,basePos: [204, 126], r: 12, note: 'Catheter entry channel; protect mucosa from unintended stricture.' },
+      { id: 'spleen',          label: 'Spleen',                   short: 'Spleen',        cat: 'risk_organ',   angle: 15,  basePos: [348, 178], r: 22, note: 'Lateral to gastric fundus across gastrosplenic ligament.' },
+      { id: 'pancreas',        label: 'Pancreas (Tail)',          short: 'Pancreas',      cat: 'risk_organ',   angle: 65,  basePos: [292, 232], r: 16, note: 'Posterior-inferior to fundus; sensitive to collateral thermal injury.' },
+      { id: 'liver',           label: 'Liver (Left Lobe)',        short: 'Liver (L. Lobe)',cat: 'risk_organ',  angle: -165,basePos: [152, 154], r: 28, note: 'Normally >45 mm clear; sweeps over anterior fundus in hepatomegaly.' },
+      { id: 'kidney_l',        label: 'Left Kidney (Upper Pole)', short: 'L. Kidney',     cat: 'risk_organ',   angle: 45,  basePos: [338, 242], r: 17, note: 'Retroperitoneal posterior organ within Gerota fascia.' },
+    ];
+
+    const state = {
+      activeView: 'v1',
+      theme: 'light',
+      cohortId: 'standard',
+      camera: 'surgical',
+      heatmapMode: 'distance', // 'distance' | 'thermal'
+      pathPct: 50,
+      inflationPct: 100,
+      freezeSec: 180,
+      selectedId: 'vessels_celiac',
+      showCalipers: true,
+      focusIsolate: true,
+      v1Filter: 'all',
+      v3Filter: 'all',
+      v1PopoverMode: null, // null | 'thermal' | 'layers'
+    };
+
+    function getBalloonPose() {
+      const c = COHORTS[state.cohortId];
+      const t = state.pathPct / 100;
+      // Smooth cardia -> fundus curve
+      const bx = 208 + t * 92;
+      const by = 132 + t * 58 + c.hiatalY * 0.45;
+      const radiusPx = 10 + (state.inflationPct / 100) * 18;
+      const diaMm = Math.round(9 + (state.inflationPct / 100) * 31);
+      return { bx, by, radiusPx, diaMm };
+    }
+
+    function computeReadings() {
+      const { bx, by, radiusPx } = getBalloonPose();
+      const c = COHORTS[state.cohortId];
+      const pxToMm = 0.72;
+
+      return STRUCTURES.map((s) => {
+        let sx = s.basePos[0];
+        let sy = s.basePos[1];
+        if (s.id === 'liver') { sx += c.liverShift[0]; sy += c.liverShift[1]; }
+        if (s.id === 'spleen') { sx += c.spleenShift; }
+        if (s.id === 'vagus_anterior' || s.id === 'vagus_posterior' || s.id === 'esophagus') {
+          sy += c.hiatalY * 0.6;
+        }
+
+        const centerDistPx = Math.hypot(sx - bx, sy - by);
+        const rawSurfacePx = Math.max(0, centerDistPx - radiusPx - s.r);
+        let distMm = rawSurfacePx * pxToMm;
+        if (s.cat !== 'target_nerve') {
+          distMm = Math.max(0.8, distMm + c.wallOffset);
+        } else {
+          distMm = Math.max(1.5, distMm * 0.45);
+        }
+
+        // Optional temperature estimate (secondary)
+        const cryoFactor = state.freezeSec / 180;
+        const tempDrop = 76 * Math.min(1.15, cryoFactor) * Math.exp(-Math.pow(distMm / 5.4, 1.35));
+        const estTempC = 34.5 - tempDrop;
+
+        let zone = 'safe';
+        if (s.cat === 'target_nerve') {
+          zone = distMm <= 5.5 ? 'target_hit' : 'target_miss';
+        } else if (distMm <= 5.0) {
+          zone = 'danger';
+        } else if (distMm <= 15.0) {
+          zone = 'caution';
+        }
+
+        return { ...s, sx, sy, distMm, estTempC, zone };
+      }).sort((a, b) => a.distMm - b.distMm);
+    }
+
+    function zoneMeta(zone) {
+      switch (zone) {
+        case 'danger':      return { cls: 'n-badge-danger',  color: 'var(--n-color-status-danger)',  hex: '#d24023', label: '✖ Danger ≤5 mm' };
+        case 'caution':     return { cls: 'n-badge-warning', color: 'var(--n-color-status-warning)', hex: '#d97706', label: '▲ Caution ≤15 mm' };
+        case 'target_hit':  return { cls: 'n-badge-info',    color: 'var(--n-color-status-info)',    hex: '#0284c7', label: '◆ Target In Range' };
+        case 'target_miss': return { cls: 'n-badge-warning', color: 'var(--n-color-status-warning)', hex: '#d97706', label: '◆ Target Off-Line' };
+        default:            return { cls: 'n-badge-success', color: 'var(--n-color-status-success)', hex: '#1d8633', label: '● Safe >15 mm' };
+      }
+    }
+
+    function heatFill(r) {
+      if (state.heatmapMode === 'distance') {
+        if (r.cat === 'target_nerve') return r.distMm <= 5.5 ? '#0ea5e9' : '#eab308';
+        if (r.distMm <= 5)  return '#e11d48';
+        if (r.distMm <= 15) return '#f59e0b';
+        if (r.distMm <= 28) return '#10b981';
+        return state.theme === 'dark' ? '#334155' : '#94a3b8';
+      } else {
+        if (r.estTempC <= -20) return '#0284c7';
+        if (r.estTempC <= 0)   return '#38bdf8';
+        if (r.estTempC <= 20)  return '#f59e0b';
+        return state.theme === 'dark' ? '#334155' : '#94a3b8';
+      }
+    }
+
+    /* =========================================================================
+       BUILD INTERACTIVE 2.5D ANATOMY STAGE SVG IN ACTIVE VIEWPORT
+       ========================================================================= */
+    function renderStage(hostId, readings) {
+      const host = document.getElementById(hostId);
+      if (!host) return;
+      const { bx, by, radiusPx, diaMm } = getBalloonPose();
+      const c = COHORTS[state.cohortId];
+      const isDark = state.theme === 'dark';
+
+      const stomachFill = isDark ? 'rgba(216,140,132,0.16)' : 'rgba(216,140,132,0.28)';
+      const stomachStroke = isDark ? '#d88c84' : '#b85d56';
+      const labelBg = isDark ? 'rgba(11,15,23,0.92)' : 'rgba(255,255,255,0.95)';
+      const labelText = isDark ? '#eef2f7' : '#161b22';
+
+      // Build proximity concentric rings around balloon (5mm, 15mm, 30mm)
+      const r5 = radiusPx + 5 / 0.72;
+      const r15 = radiusPx + 15 / 0.72;
+      const r30 = radiusPx + 30 / 0.72;
+
+      const svgHtml = `
+        <div class="stage-hud-top-left">
+          <div class="hud-pill">
+            <span class="heatmap-legend">
+              <strong>${state.heatmapMode === 'distance' ? 'Proximity Heatmap' : 'Thermal Footprint'}</strong>
+              <span class="heatmap-bar ${state.heatmapMode === 'distance' ? 'dist-mode' : 'temp-mode'}"></span>
+              <span class="mono">${state.heatmapMode === 'distance' ? '0 mm → 35 mm' : '-40°C → +35°C'}</span>
+            </span>
+          </div>
+        </div>
+
+        <svg class="stage-svg" viewBox="0 0 520 340" preserveAspectRatio="xMidYMid meet">
+          <defs>
+            <radialGradient id="proxHalo-${hostId}" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#e11d48" stop-opacity="0.34" />
+              <stop offset="45%" stop-color="#f59e0b" stop-opacity="0.16" />
+              <stop offset="85%" stop-color="#10b981" stop-opacity="0.06" />
+              <stop offset="100%" stop-color="#10b981" stop-opacity="0" />
+            </radialGradient>
+          </defs>
+
+          <!-- Proximity Zone Rings -->
+          <circle cx="${bx}" cy="${by}" r="${r30}" fill="url(#proxHalo-${hostId})" stroke="${isDark ? '#334155' : '#cbd5e1'}" stroke-dasharray="4 4" stroke-width="1" />
+          <circle cx="${bx}" cy="${by}" r="${r15}" fill="none" stroke="#f59e0b" stroke-opacity="0.55" stroke-dasharray="3 3" stroke-width="1.2" />
+          <circle cx="${bx}" cy="${by}" r="${r5}" fill="none" stroke="#e11d48" stroke-opacity="0.75" stroke-width="1.4" />
+
+          <!-- Proximal Stomach & Fundus Envelope -->
+          <path d="M196,${105 + c.hiatalY * 0.5} C225,${118 + c.hiatalY * 0.4} 285,112 316,144 C344,174 328,225 278,238 C236,248 214,228 212,188 C210,160 198,142 184,126 Z"
+            fill="${stomachFill}" stroke="${stomachStroke}" stroke-width="2" />
+
+          <!-- Cardia-Fundus Guided Path -->
+          <path d="M208,${132 + c.hiatalY * 0.45} Q254,${162 + c.hiatalY * 0.45} 300,${190 + c.hiatalY * 0.45}"
+            fill="none" stroke="${isDark ? '#5c82f2' : '#3559c7'}" stroke-width="2" stroke-dasharray="4 3" opacity="0.65" />
+
+          <!-- Major Vessels Network (Aorta + Celiac + Splenic + Left Gastric) -->
+          <path d="M188,75 L188,285" stroke="#b91c1c" stroke-width="9" stroke-linecap="round" opacity="${state.activeView === 'v2' && state.focusIsolate && !state.selectedId.startsWith('vessels') ? 0.35 : 0.72}" />
+          <path d="M188,215 Q225,222 332,190" fill="none" stroke="#dc2626" stroke-width="4.5" stroke-linecap="round" opacity="0.82" />
+          <path d="M198,216 Q204,168 212,146" fill="none" stroke="#ef4444" stroke-width="3" stroke-linecap="round" opacity="0.82" />
+
+          <!-- Organs, Vessels & Nerves Nodes -->
+          ${readings.map((r) => {
+            const isSel = r.id === state.selectedId;
+            const fill = heatFill(r);
+            const dimmed = state.activeView === 'v2' && state.focusIsolate && !isSel && r.zone === 'safe';
+            const opacity = dimmed ? 0.32 : 0.92;
+            const shape = r.cat === 'vessel'
+              ? `<rect x="${r.sx - r.r}" y="${r.sy - r.r * 0.65}" width="${r.r * 2}" height="${r.r * 1.3}" rx="4" fill="${fill}" fill-opacity="0.32" stroke="${fill}" stroke-width="${isSel ? 2.6 : 1.6}" />`
+              : `<circle cx="${r.sx}" cy="${r.sy}" r="${r.r}" fill="${fill}" fill-opacity="0.28" stroke="${fill}" stroke-width="${isSel ? 2.6 : 1.5}" />`;
+
+            // Caliper line from balloon wall to structure
+            const ang = Math.atan2(r.sy - by, r.sx - bx);
+            const x1 = bx + Math.cos(ang) * radiusPx;
+            const y1 = by + Math.sin(ang) * radiusPx;
+            const x2 = r.sx - Math.cos(ang) * r.r;
+            const y2 = r.sy - Math.sin(ang) * r.r;
+            const showCal = state.showCalipers && (isSel || r.zone === 'danger' || r.zone === 'caution');
+
+            return `
+              <g data-organ-id="${r.id}" style="cursor:pointer; opacity:${opacity};">
+                ${showCal ? `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${fill}" stroke-width="${isSel ? 2 : 1.2}" stroke-dasharray="${isSel ? '' : '3 2'}" />` : ''}
+                ${shape}
+                ${(isSel || r.zone === 'danger' || r.zone === 'caution' || r.cat === 'vessel') ? `
+                  <g transform="translate(${r.sx + r.r + 4}, ${r.sy - 9})">
+                    <rect x="0" y="0" width="106" height="18" rx="4" fill="${labelBg}" stroke="${isSel ? '#3559c7' : fill}" stroke-width="1" />
+                    <text x="6" y="12.5" font-family="Inter, sans-serif" font-size="9.5" font-weight="600" fill="${labelText}">
+                      ${r.short} · ${r.distMm.toFixed(1)}mm
+                    </text>
+                  </g>
+                ` : ''}
+              </g>
+            `;
+          }).join('')}
+
+          <!-- 4x4 cm Cryo-Balloon Catheter -->
+          <g style="cursor:grab;">
+            <circle cx="${bx}" cy="${by}" r="${radiusPx}" fill="rgba(14,165,233,0.28)" stroke="#0284c7" stroke-width="2.4" />
+            <circle cx="${bx}" cy="${by}" r="4" fill="#38bdf8" />
+            <text x="${bx}" y="${by + radiusPx + 14}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" font-weight="600" fill="${isDark ? '#bae6fd' : '#0369a1'}">
+              Balloon ${diaMm}×${diaMm} mm
+            </text>
+          </g>
+        </svg>
+      `;
+
+      host.innerHTML = svgHtml;
+      host.querySelectorAll('[data-organ-id]').forEach((el) => {
+        el.addEventListener('click', () => {
+          state.selectedId = el.getAttribute('data-organ-id');
+          renderAll();
+        });
+      });
+    }
+
+    /* =========================================================================
+       RENDER VERSION 1, VERSION 2, VERSION 3
+       ========================================================================= */
+    function renderV1(readings) {
+      renderStage('stageHostV1', readings);
+
+      const offTarget = readings.filter((r) => r.cat !== 'target_nerve');
+      const nearest = offTarget[0];
+      const dangerCount = offTarget.filter((r) => r.zone === 'danger').length;
+      const cautionCount = offTarget.filter((r) => r.zone === 'caution').length;
+
+      document.getElementById('v1KpiNearest').textContent = nearest ? `${nearest.distMm.toFixed(1)} mm` : '--';
+      document.getElementById('v1KpiNearest').style.color = nearest ? zoneMeta(nearest.zone).color : '';
+      document.getElementById('v1KpiCounts').innerHTML =
+        `<span style="color:var(--n-color-status-danger)">${dangerCount}</span> / <span style="color:var(--n-color-status-warning)">${cautionCount}</span>`;
+
+      const lumenOk = state.pathPct >= 15 && state.pathPct <= 85;
+      const lumenEl = document.getElementById('v1KpiLumen');
+      lumenEl.textContent = lumenOk ? '● Inside Lumen' : '▲ Near Wall';
+      lumenEl.style.color = lumenOk ? 'var(--n-color-status-success)' : 'var(--n-color-status-warning)';
+
+      const filtered = readings.filter((r) => {
+        if (state.v1Filter === 'risk') return r.distMm <= 15;
+        if (state.v1Filter === 'vessels') return r.cat === 'vessel' || r.cat.includes('nerve');
+        return true;
+      });
+
+      const listEl = document.getElementById('v1StructureList');
+      listEl.innerHTML = filtered.map((r) => {
+        const zm = zoneMeta(r.zone);
+        const pct = Math.min(100, Math.max(4, (1 - r.distMm / 50) * 100));
+        const catTag = r.cat === 'vessel' ? 'Vessel' : r.cat === 'target_nerve' ? 'Target Nerve' : r.cat === 'risk_nerve' ? 'Risk Nerve' : 'Organ';
+        return `
+          <div class="struct-row ${r.id === state.selectedId ? 'selected' : ''}" data-select-id="${r.id}">
+            <div>
+              <div style="font-weight:600; font-size:12.5px;">${r.label}</div>
+              <div class="text-xs text-weaker">${catTag} · ${r.note}</div>
+            </div>
+            <div style="text-align:right;">
+              <div class="mono" style="font-size:14px; font-weight:700;">${r.distMm.toFixed(1)} mm</div>
+              <span class="n-badge ${zm.cls}" style="margin-top:3px;">${zm.label}</span>
+            </div>
+            <div class="dist-track">
+              <div class="dist-fill" style="width:${pct}%; background:${zm.hex};"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      listEl.querySelectorAll('[data-select-id]').forEach((el) => {
+        el.addEventListener('click', () => {
+          state.selectedId = el.getAttribute('data-select-id');
+          renderAll();
+        });
+      });
+    }
+
+    function renderV2(readings) {
+      renderStage('stageHostV2', readings);
+
+      const offTarget = readings.filter((r) => r.cat !== 'target_nerve');
+      const dangerCount = offTarget.filter((r) => r.zone === 'danger').length;
+      const badgeEl = document.getElementById('v2RiskSummaryBadge');
+      badgeEl.className = `n-badge mono ${dangerCount > 0 ? 'n-badge-danger' : 'n-badge-success'}`;
+      badgeEl.textContent = dangerCount > 0 ? `${dangerCount} ≤5mm` : 'Clear';
+
+      // Polar Radar SVG
+      const cx = 130, cy = 125, maxR = 104;
+      const isDark = state.theme === 'dark';
+      const ringStroke = isDark ? '#263042' : '#d5dce4';
+      const radarSvg = document.getElementById('v2RadarSvg');
+      radarSvg.innerHTML = `
+        <circle cx="${cx}" cy="${cy}" r="${maxR}" fill="none" stroke="${ringStroke}" />
+        <circle cx="${cx}" cy="${cy}" r="${maxR * 0.65}" fill="none" stroke="${ringStroke}" stroke-dasharray="3 3" />
+        <circle cx="${cx}" cy="${cy}" r="${maxR * 0.36}" fill="rgba(245,158,11,0.08)" stroke="#f59e0b" stroke-opacity="0.5" />
+        <circle cx="${cx}" cy="${cy}" r="${maxR * 0.16}" fill="rgba(210,64,35,0.12)" stroke="#d24023" stroke-opacity="0.7" />
+        <circle cx="${cx}" cy="${cy}" r="6" fill="#0284c7" />
+        ${readings.map((r) => {
+          const rad = (r.angle * Math.PI) / 180;
+          const distNorm = Math.min(1, r.distMm / 50);
+          const rr = 12 + distNorm * (maxR - 14);
+          const x = cx + Math.cos(rad) * rr;
+          const y = cy + Math.sin(rad) * rr;
+          const zm = zoneMeta(r.zone);
+          const sel = r.id === state.selectedId;
+          return `
+            <g data-radar-id="${r.id}" style="cursor:pointer;">
+              <circle cx="${x}" cy="${y}" r="${sel ? 6.5 : 4.5}" fill="${zm.hex}" stroke="${sel ? 'var(--n-color-text)' : '#fff'}" stroke-width="${sel ? 2 : 1}" />
+              ${(sel || r.distMm <= 15 || r.cat === 'vessel') ? `
+                <text x="${x + 7}" y="${y + 3}" font-family="Inter, sans-serif" font-size="8.5" font-weight="600" fill="var(--n-color-text)">${r.short}</text>
+              ` : ''}
+            </g>
+          `;
+        }).join('')}
+      `;
+
+      radarSvg.querySelectorAll('[data-radar-id]').forEach((el) => {
+        el.addEventListener('click', () => {
+          state.selectedId = el.getAttribute('data-radar-id');
+          renderAll();
+        });
+      });
+
+      // Inspector Card
+      const sel = readings.find((r) => r.id === state.selectedId) || readings[0];
+      const zm = zoneMeta(sel.zone);
+      document.getElementById('v2InspTitle').textContent = sel.label;
+      document.getElementById('v2InspCat').textContent = sel.cat === 'vessel' ? 'Major Vascular Structure' : sel.cat === 'target_nerve' ? 'Therapeutic Vagal Target' : 'Adjacent Risk Structure';
+      const inspBadge = document.getElementById('v2InspBadge');
+      inspBadge.className = `n-badge ${zm.cls}`;
+      inspBadge.textContent = zm.label;
+      document.getElementById('v2InspDist').textContent = `${sel.distMm.toFixed(1)} mm`;
+      document.getElementById('v2InspTemp').textContent = `${sel.estTempC.toFixed(1)} °C`;
+      document.getElementById('v2InspNote').textContent = sel.note;
+
+      document.getElementById('v2TopFour').innerHTML = readings.slice(0, 4).map((r) => `
+        <div class="flex-between text-xs" style="padding:4px 6px; border-radius:4px; background:var(--n-color-surface-background); cursor:pointer;" data-top4="${r.id}">
+          <span>${r.short}</span>
+          <span class="mono" style="font-weight:600; color:${zoneMeta(r.zone).hex};">${r.distMm.toFixed(1)} mm</span>
+        </div>
+      `).join('');
+      document.querySelectorAll('[data-top4]').forEach((el) => {
+        el.addEventListener('click', () => {
+          state.selectedId = el.getAttribute('data-top4');
+          renderAll();
+        });
+      });
+    }
+
+    function renderV3(readings) {
+      renderStage('stageHostV3', readings);
+
+      const { diaMm } = getBalloonPose();
+      document.getElementById('v3BalloonBadge').textContent = `${diaMm}×${diaMm} mm`;
+      const offTarget = readings.filter((r) => r.cat !== 'target_nerve');
+      const dCount = offTarget.filter((r) => r.zone === 'danger').length;
+      const cCount = offTarget.filter((r) => r.zone === 'caution').length;
+      document.getElementById('v3DangerCount').textContent = dCount;
+      document.getElementById('v3CautionCount').textContent = cCount;
+
+      const minVessel = readings.filter((r) => r.cat === 'vessel')[0];
+      const minVagus = readings.filter((r) => r.cat === 'target_nerve')[0];
+      document.getElementById('v3VesselMin').textContent = minVessel ? `${minVessel.short} (${minVessel.distMm.toFixed(1)} mm)` : '--';
+      document.getElementById('v3VagusMin').textContent = minVagus ? `${minVagus.distMm.toFixed(1)} mm` : '--';
+
+      // CT Axial Mini SVG
+      const { bx, by, radiusPx } = getBalloonPose();
+      const ctSvg = document.getElementById('v3CtSvg');
+      const scaleX = 180 / 520, scaleY = 128 / 340;
+      const cx = bx * scaleX, cy = by * scaleY, cr = radiusPx * 0.42;
+      ctSvg.innerHTML = `
+        <line x1="0" y1="64" x2="180" y2="64" stroke="#1e293b" stroke-width="0.7" />
+        <line x1="90" y1="0" x2="90" y2="128" stroke="#1e293b" stroke-width="0.7" />
+        ${readings.map((r) => `
+          <circle cx="${r.sx * scaleX}" cy="${r.sy * scaleY}" r="${Math.max(2.5, r.r * 0.35)}"
+            fill="${r.cat === 'vessel' ? '#ef4444' : '#94a3b8'}" fill-opacity="0.45"
+            stroke="${zoneMeta(r.zone).hex}" stroke-width="1" />
+        `).join('')}
+        <circle cx="${cx}" cy="${cy}" r="${cr + 11}" fill="none" stroke="#f59e0b" stroke-dasharray="2 2" />
+        <circle cx="${cx}" cy="${cy}" r="${cr + 4}" fill="none" stroke="#e11d48" />
+        <circle cx="${cx}" cy="${cy}" r="${cr}" fill="rgba(56,189,248,0.3)" stroke="#bae6fd" stroke-width="1.2" />
+        <text x="6" y="12" font-family="IBM Plex Mono, monospace" font-size="7.5" fill="#94a3b8">A</text>
+        <text x="6" y="122" font-family="IBM Plex Mono, monospace" font-size="7.5" fill="#94a3b8">20mm</text>
+      `;
+
+      // Table Rows
+      const filtered = readings.filter((r) => {
+        if (state.v3Filter === 'risk') return r.distMm <= 15;
+        if (state.v3Filter === 'vessels') return r.cat === 'vessel';
+        if (state.v3Filter === 'nerves') return r.cat.includes('nerve');
+        return true;
+      });
+      const tbody = document.getElementById('v3TableBody');
+      tbody.innerHTML = filtered.map((r) => {
+        const zm = zoneMeta(r.zone);
+        const pct = Math.min(100, Math.max(5, (1 - r.distMm / 50) * 100));
+        return `
+          <tr class="${r.id === state.selectedId ? 'selected' : ''}" data-row-id="${r.id}">
+            <td><strong>${r.short}</strong></td>
+            <td class="mono" style="font-weight:600;">${r.distMm.toFixed(1)} mm</td>
+            <td style="width:90px;">
+              <div class="dist-track"><div class="dist-fill" style="width:${pct}%; background:${zm.hex};"></div></div>
+            </td>
+            <td><span class="n-badge ${zm.cls}">${zm.label}</span></td>
+          </tr>
+        `;
+      }).join('');
+
+      tbody.querySelectorAll('[data-row-id]').forEach((el) => {
+        el.addEventListener('click', () => {
+          state.selectedId = el.getAttribute('data-row-id');
+          renderAll();
+        });
+      });
+    }
+
+    function renderPopover() {
+      const pop = document.getElementById('v1Popover');
+      if (!state.v1PopoverMode) { pop.classList.remove('open'); return; }
+      pop.classList.add('open');
+      const title = document.getElementById('v1PopoverTitle');
+      const body = document.getElementById('v1PopoverBody');
+      if (state.v1PopoverMode === 'thermal') {
+        title.textContent = 'Optional · Cryo-Thermal Simulation (0–360 s)';
+        body.innerHTML = `
+          <div class="flex-between text-xs" style="margin-bottom:6px;">
+            <span class="text-weak">Freeze Duration (Secondary)</span>
+            <span class="mono" style="font-weight:600;">${state.freezeSec} s / 360 s</span>
+          </div>
+          <input type="range" class="n-slider" id="popFreezeSlider" min="0" max="360" step="10" value="${state.freezeSec}" />
+          <div class="flex-between text-xs text-weaker mono" style="margin-top:8px;">
+            <span>2mm: -41.4°C</span><span>4mm: -33.0°C</span><span>6mm: +8.0°C</span>
+          </div>
+        `;
+        document.getElementById('popFreezeSlider').addEventListener('input', (e) => {
+          state.freezeSec = Number(e.target.value);
+          renderAll();
+        });
+      } else {
+        title.textContent = 'Anatomical Layer Visibility (15 Structures)';
+        body.innerHTML = `
+          <p class="text-xs text-weak" style="margin-bottom:8px;">Quick layer presets reduce 3D visual clutter during clearance checks:</p>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+            <button class="n-btn n-btn-sm">Vessels + Stomach</button>
+            <button class="n-btn n-btn-sm">Nerves Only</button>
+            <button class="n-btn n-btn-sm">Organs ≤25 mm</button>
+            <button class="n-btn n-btn-sm">Show All (15)</button>
+          </div>
+        `;
+      }
+    }
+
+    function syncSliders() {
+      const { diaMm } = getBalloonPose();
+      ['v1PathSlider', 'v2PathSlider', 'v3PathSlider'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.value = state.pathPct;
+      });
+      ['v1PathVal', 'v2PathVal', 'v3PathVal'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = `${state.pathPct}%`;
+      });
+      ['v1SizeSlider', 'v2SizeSlider', 'v3SizeSlider'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.value = state.inflationPct;
+      });
+      document.getElementById('v1SizeVal').textContent = `${diaMm}×${diaMm} mm`;
+      document.getElementById('v2SizeVal').textContent = `${diaMm}mm`;
+      document.getElementById('v3SizeVal').textContent = `${state.inflationPct}%`;
+    }
+
+    function renderAll() {
+      const readings = computeReadings();
+      syncSliders();
+      if (state.activeView === 'v1') { renderV1(readings); renderPopover(); }
+      if (state.activeView === 'v2') { renderV2(readings); }
+      if (state.activeView === 'v3') { renderV3(readings); }
+    }
+
+    /* =========================================================================
+       EVENT WIRING
+       ========================================================================= */
+    document.querySelectorAll('.version-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.version-tab').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.activeView = btn.dataset.view;
+        ['v1', 'v2', 'v3', 'compare'].forEach((v) => {
+          document.getElementById(`view-${v}`).classList.toggle('hidden', v !== state.activeView);
+        });
+        document.getElementById('sharedHeader').classList.toggle('hidden', state.activeView === 'compare');
+        renderAll();
+      });
+    });
+
+    document.getElementById('themeToggleBtn').addEventListener('click', () => {
+      state.theme = state.theme === 'light' ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', state.theme);
+      document.getElementById('themeLabel').textContent = state.theme === 'light' ? 'Dark Mode' : 'Light Mode';
+      renderAll();
+    });
+
+    document.getElementById('cohortSelect').addEventListener('change', (e) => {
+      state.cohortId = e.target.value;
+      renderAll();
+    });
+
+    document.getElementById('heatmapModeSeg').querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.getElementById('heatmapModeSeg').querySelectorAll('.seg-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.heatmapMode = btn.dataset.hm;
+        renderAll();
+      });
+    });
+
+    document.getElementById('cameraSegmented').querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.getElementById('cameraSegmented').querySelectorAll('.seg-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.camera = btn.dataset.cam;
+      });
+    });
+
+    ['v1PathSlider', 'v2PathSlider', 'v3PathSlider'].forEach((id) => {
+      document.getElementById(id).addEventListener('input', (e) => {
+        state.pathPct = Number(e.target.value);
+        renderAll();
+      });
+    });
+
+    ['v1SizeSlider', 'v2SizeSlider', 'v3SizeSlider'].forEach((id) => {
+      document.getElementById(id).addEventListener('input', (e) => {
+        state.inflationPct = Number(e.target.value);
+        renderAll();
+      });
+    });
+
+    document.getElementById('v1CalipersBtn').addEventListener('click', (e) => {
+      state.showCalipers = !state.showCalipers;
+      e.currentTarget.classList.toggle('is-active', state.showCalipers);
+      renderAll();
+    });
+
+    document.getElementById('v1FilterSelect').addEventListener('change', (e) => {
+      state.v1Filter = e.target.value;
+      renderAll();
+    });
+
+    document.getElementById('v1ThermalDrawerBtn').addEventListener('click', () => {
+      state.v1PopoverMode = state.v1PopoverMode === 'thermal' ? null : 'thermal';
+      renderPopover();
+    });
+    document.getElementById('v1LayersBtn').addEventListener('click', () => {
+      state.v1PopoverMode = state.v1PopoverMode === 'layers' ? null : 'layers';
+      renderPopover();
+    });
+    document.getElementById('v1PopoverClose').addEventListener('click', () => {
+      state.v1PopoverMode = null;
+      renderPopover();
+    });
+
+    document.getElementById('v2IsolateBtn').addEventListener('click', (e) => {
+      state.focusIsolate = !state.focusIsolate;
+      e.currentTarget.classList.toggle('is-active', state.focusIsolate);
+      renderAll();
+    });
+
+    document.getElementById('v3TableFilter').querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.getElementById('v3TableFilter').querySelectorAll('.seg-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.v3Filter = btn.dataset.f;
+        renderAll();
+      });
+    });
+
+    document.getElementById('v3ThermalAccBtn').addEventListener('click', () => {
+      const body = document.getElementById('v3ThermalAccBody');
+      const isHidden = body.classList.toggle('hidden');
+      document.getElementById('v3ThermalAccSummary').textContent = `${state.freezeSec} s · ${isHidden ? 'Collapsed ▾' : 'Expanded ▴'}`;
+    });
+
+    document.getElementById('v3FreezeSlider').addEventListener('input', (e) => {
+      state.freezeSec = Number(e.target.value);
+      document.getElementById('v3FreezeLabel').textContent = `${state.freezeSec} s / 360 s`;
+      document.getElementById('v3ThermalAccSummary').textContent = `${state.freezeSec} s · Expanded ▴`;
+      renderAll();
+    });
+
+    document.getElementById('v3ResetBtn').addEventListener('click', () => {
+      state.pathPct = 50;
+      state.inflationPct = 100;
+      renderAll();
+    });
+
+    document.getElementById('cadBtn').addEventListener('click', () => {
+      alert('In the React app, this opens the CAD / GLB Import & Calibration Modal (.glb / .gltf / .stl / .obj).');
+    });
+
+    renderAll();
+  </script>
+</body>
+</html>

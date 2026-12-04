@@ -238,7 +238,7 @@ export const PROCEDURE_WALKTHROUGH_STEPS: ProcedureWalkthroughStep[] = [
     cohortId: 'hepatomegaly',
     cameraPreset: 'axial',
     sliceAxis: 'axial',
-    slicePositionMm: 128,
+    slicePositionMm: 124,
     showTargetGuide: false,
   },
 ];

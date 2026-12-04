@@ -2,6 +2,11 @@ import * as THREE from 'three';
 import type { OrganId } from '../types/clinical';
 import { ABLATION_BAND_CURVE } from '../engine/clinicalPresets';
 import {
+  applyStomachWallDeformation,
+  BASE_ESOPHAGUS_POINTS,
+  BASE_STOMACH_SPINE_POINTS,
+} from '../engine/endoscopicPhysics';
+import {
   ADRENAL_BIO_SPEC,
   createWetBiologicalMaterial,
   ORGAN_BIO_SPECS,
@@ -126,14 +131,9 @@ export function buildProceduralUpperAbdomen(
     bioSpec: stomachSpec,
   });
 
-  const stomachSpine = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(73, 150, 89),
-    new THREE.Vector3(97, 138, 94),
-    new THREE.Vector3(114, 114, 96),
-    new THREE.Vector3(96, 76, 108),
-    new THREE.Vector3(64, 62, 116),
-    new THREE.Vector3(34, 72, 106),
-  ]);
+  const stomachSpine = new THREE.CatmullRomCurve3(
+    BASE_STOMACH_SPINE_POINTS.map((p) => new THREE.Vector3(p[0], p[1], p[2])),
+  );
 
   const ST_TUBULAR = 96;
   const ST_RADIAL = 48;
@@ -143,38 +143,20 @@ export function buildProceduralUpperAbdomen(
   const stPos = stomachBodyGeo.attributes.position;
   const stTmp = new THREE.Vector3();
   const stCenter = new THREE.Vector3();
+  const stOut = new THREE.Vector3();
   const ringCount = ST_TUBULAR + 1;
   const radialVerts = ST_RADIAL + 1;
-
-  const radiiProfile = (u: number) => {
-    if (u < 0.14) return 9.6 + THREE.MathUtils.smoothstep(u, 0, 0.14) * 19.4;
-    if (u < 0.44) return 29 + Math.sin(((u - 0.14) / 0.3) * Math.PI) * 10.5;
-    if (u < 0.78) return 28 - ((u - 0.44) / 0.34) * 10.5;
-    return 17.5 - THREE.MathUtils.smoothstep(u, 0.78, 1.0) * 9.5;
-  };
 
   for (let i = 0; i < ringCount; i++) {
     const u = i / (ringCount - 1);
     stomachSpine.getPointAt(u, stCenter);
-    const rad = radiiProfile(u);
-    // Smooth superior-leftward fundus dome flare integrated directly into the stomach silhouette
-    const fundusFlare = Math.exp(-((u - 0.23) ** 2) / 0.015);
     for (let j = 0; j < radialVerts; j++) {
       const idx = i * radialVerts + j;
       if (idx >= stPos.count) continue;
       stTmp.fromBufferAttribute(stPos, idx).sub(stCenter);
       const angle = (j / ST_RADIAL) * Math.PI * 2;
-      const rugae = 1 + 0.022 * Math.sin(angle * 7 + u * 18) + 0.01 * Math.cos(angle * 11 - u * 10);
-      stTmp.multiplyScalar(rad * rugae);
-      // Organic anteroposterior flattening + superior fundus dome lift
-      stTmp.z *= 0.85;
-      if (stTmp.y > 0) {
-        stTmp.y += fundusFlare * (stTmp.y / Math.max(rad, 1)) * 12.5;
-      }
-      if (stTmp.x > 0) {
-        stTmp.x += fundusFlare * (stTmp.x / Math.max(rad, 1)) * 5.5;
-      }
-      stPos.setXYZ(idx, stCenter.x + stTmp.x, stCenter.y + stTmp.y, stCenter.z + stTmp.z);
+      applyStomachWallDeformation(u, stTmp, stCenter, angle, stOut);
+      stPos.setXYZ(idx, stOut.x, stOut.y, stOut.z);
     }
   }
   stomachBodyGeo.computeVertexNormals();
@@ -186,11 +168,11 @@ export function buildProceduralUpperAbdomen(
   stomachBodyMesh.renderOrder = 3;
   stomachGroup.add(stomachBodyMesh);
 
-  // Per-segment vertex-colored Cardia–Fundus Target Ablation Band (64 tubular segments)
+  // Per-segment vertex-colored Cardia–Fundus Target Ablation Band (subtle wall-hugging seam)
   const BAND_TUBULAR_SEGS = 96;
-  const BAND_RADIAL_SEGS = 14;
+  const BAND_RADIAL_SEGS = 12;
   const ablationBandGeo = trackGeo(
-    new THREE.TubeGeometry(ABLATION_BAND_CURVE, BAND_TUBULAR_SEGS, 1.45, BAND_RADIAL_SEGS, true),
+    new THREE.TubeGeometry(ABLATION_BAND_CURVE, BAND_TUBULAR_SEGS, 0.85, BAND_RADIAL_SEGS, true),
   );
   const bandVertCount = ablationBandGeo.attributes.position.count;
   const bandColors = new Float32Array(bandVertCount * 3);
@@ -205,7 +187,8 @@ export function buildProceduralUpperAbdomen(
     new THREE.MeshBasicMaterial({
       vertexColors: true,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.18,
+      depthWrite: false,
       clippingPlanes,
     }),
   );
@@ -224,9 +207,11 @@ export function buildProceduralUpperAbdomen(
     const n = sampleTempsC.length;
     if (n === 0) return;
 
+    let minTempC = 37;
     for (let seg = 0; seg <= BAND_TUBULAR_SEGS; seg++) {
       const sampleIdx = Math.min(n - 1, Math.floor((seg / BAND_TUBULAR_SEGS) * n));
       const tempC = sampleTempsC[sampleIdx];
+      if (tempC < minTempC) minTempC = tempC;
       if (tempC <= -20) {
         _cTmp.copy(_cAblated);
       } else if (tempC <= 0) {
@@ -243,6 +228,8 @@ export function buildProceduralUpperAbdomen(
         }
       }
     }
+    const freezeActivity = THREE.MathUtils.clamp((20 - minTempC) / 40, 0, 1);
+    ablationBandMat.opacity = 0.16 + freezeActivity * 0.72;
     colorAttr.needsUpdate = true;
   };
 
@@ -262,12 +249,9 @@ export function buildProceduralUpperAbdomen(
     solidCutHex: esophSpec.solidCutHex,
     bioSpec: esophSpec,
   });
-  const esophCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(54, 212, 70),
-    new THREE.Vector3(58, 186, 76),
-    new THREE.Vector3(64, 166, 83),
-    new THREE.Vector3(73, 151, 89),
-  ]);
+  const esophCurve = new THREE.CatmullRomCurve3(
+    BASE_ESOPHAGUS_POINTS.map((p) => new THREE.Vector3(p[0], p[1], p[2])),
+  );
   const esophGeo = trackGeo(new THREE.TubeGeometry(esophCurve, 52, 9.2, 28, false));
   smoothTubeSeamNormals(esophGeo, 52, 28);
   esophGeo.computeBoundingBox();
@@ -565,23 +549,23 @@ export function buildProceduralUpperAbdomen(
     '#854D0E',
     [
       [
-        new THREE.Vector3(58, 206, 80),
-        new THREE.Vector3(64, 178, 88),
-        new THREE.Vector3(76, 154, 101),
-        new THREE.Vector3(94, 144, 114.5),
-        new THREE.Vector3(102, 133, 118.2),
-        new THREE.Vector3(96, 114, 118),
-        new THREE.Vector3(82, 92, 122),
+        new THREE.Vector3(50, 206, 78),
+        new THREE.Vector3(60, 178, 86),
+        new THREE.Vector3(75, 152, 99.5),
+        new THREE.Vector3(93, 138, 108.2),
+        new THREE.Vector3(103, 128, 113.6),
+        new THREE.Vector3(105, 114, 117.0),
+        new THREE.Vector3(96, 88, 125.0),
       ],
       [
-        new THREE.Vector3(76, 154, 101),
-        new THREE.Vector3(98, 152, 110),
-        new THREE.Vector3(114, 142, 108),
+        new THREE.Vector3(75, 152, 99.5),
+        new THREE.Vector3(96, 146, 106),
+        new THREE.Vector3(114, 136, 106),
       ],
       [
-        new THREE.Vector3(76, 154, 101),
-        new THREE.Vector3(62, 138, 106),
-        new THREE.Vector3(46, 126, 110),
+        new THREE.Vector3(75, 152, 99.5),
+        new THREE.Vector3(66, 136, 103),
+        new THREE.Vector3(52, 124, 108),
       ],
     ],
     1.55,
@@ -593,18 +577,18 @@ export function buildProceduralUpperAbdomen(
     '#713F12',
     [
       [
-        new THREE.Vector3(55, 206, 65),
-        new THREE.Vector3(62, 176, 72),
-        new THREE.Vector3(75, 152, 78),
-        new THREE.Vector3(93, 140, 74.2),
-        new THREE.Vector3(101, 131, 72.8),
-        new THREE.Vector3(92, 112, 74),
-        new THREE.Vector3(76, 96, 66),
+        new THREE.Vector3(49, 206, 62),
+        new THREE.Vector3(59, 176, 69),
+        new THREE.Vector3(74, 151, 79.5),
+        new THREE.Vector3(92, 138, 78.2),
+        new THREE.Vector3(102, 128, 76.0),
+        new THREE.Vector3(104, 114, 75.2),
+        new THREE.Vector3(92, 88, 80.5),
       ],
       [
-        new THREE.Vector3(75, 152, 78),
-        new THREE.Vector3(96, 148, 76),
-        new THREE.Vector3(115, 138, 76),
+        new THREE.Vector3(74, 151, 79.5),
+        new THREE.Vector3(95, 145, 79.5),
+        new THREE.Vector3(112, 134, 78.0),
       ],
     ],
     1.5,
