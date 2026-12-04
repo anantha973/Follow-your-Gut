@@ -1,0 +1,6 @@
+{
+  "name": "Sedivention Blizzard — 3D Cryo-Ablation Planner",
+  "description": "Interactive web-based 3D upper abdominal anatomy explorer, 4x4 cm balloon cryocatheter placement simulator, millimeter surface-to-surface distance analyzer, and cryo-thermal risk visualizer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
