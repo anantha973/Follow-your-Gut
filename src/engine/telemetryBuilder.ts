@@ -1,4 +1,5 @@
 import type {
+  CatheterPhysicsFeedback,
   CatheterState,
   IsothermRadiiMm,
   LumenContainmentInfo,
@@ -7,9 +8,15 @@ import type {
   TelemetrySnapshot,
   VagalCoverageInfo,
 } from '../types/clinical';
+import {
+  CATHETER_SPECS,
+  getAnchorSemiAxesMm,
+  getCryoSemiAxesMm,
+} from './endoscopicPhysics';
 
 export function buildTelemetrySnapshot(params: {
   catheter: CatheterState;
+  physicsFeedback: CatheterPhysicsFeedback;
   isotherms: IsothermRadiiMm;
   readings: ProximityReading[];
   cohort: PatientCohortProfile;
@@ -21,6 +28,7 @@ export function buildTelemetrySnapshot(params: {
 }): TelemetrySnapshot {
   const {
     catheter,
+    physicsFeedback,
     isotherms,
     readings,
     cohort,
@@ -54,11 +62,18 @@ export function buildTelemetrySnapshot(params: {
 
   const summaryBullets: string[] = [];
 
+  const anchorLabel =
+    physicsFeedback.anchorStatus === 'anchored_at_cardia'
+      ? 'Proximal anchoring balloon seated at inner gastric cardia entrance'
+      : physicsFeedback.anchorStatus === 'in_esophagus'
+        ? 'Catheter advancing inside esophageal lumen'
+        : 'Catheter inside gastric lumen (anchor unseated)';
+
   if (containment.status === 'outside_lumen') {
     summaryBullets.push(`ALERT — ${containment.message}`);
   } else {
     summaryBullets.push(
-      `Lumen Containment: ${containment.message} Cardia–fundus vagal band therapeutic coverage (≤ -20 °C) is ${vagalCoverage.coveragePct}% (mean band temp ${vagalCoverage.meanBandTempC.toFixed(1)} °C).`,
+      `${anchorLabel}. Oblique 4 × 4 cm ablation-line alignment is ${physicsFeedback.ablationLineAlignmentPct}% with ${vagalCoverage.coveragePct}% vagal band coverage (mean ${vagalCoverage.meanBandTempC.toFixed(1)} °C).`,
     );
   }
 
@@ -70,7 +85,7 @@ export function buildTelemetrySnapshot(params: {
     );
   } else if (catheter.freezeTimeSec < 60) {
     summaryBullets.push(
-      `Pre-ablation positioning (${Math.round(catheter.freezeTimeSec)} s): advance freeze duration to 180 s to reach ≤ -20 °C across anterior and posterior vagal trunks.`,
+      `Pre-ablation positioning (${Math.round(catheter.freezeTimeSec)} s): seat proximal anchor at cardia, inflate 40 × 24 mm oblate cryo-balloon, and run 180 s freeze.`,
     );
   } else {
     const missed = targetNerves
@@ -78,7 +93,7 @@ export function buildTelemetrySnapshot(params: {
       .map((t) => `${t.label} (${t.distanceMm.toFixed(1)} mm, ${t.estimatedTempC.toFixed(1)} °C)`);
     if (missed.length > 0) {
       summaryBullets.push(
-        `Sub-therapeutic vagal trunk coverage: adjust balloon closer to cardia–fundus line for ${missed.join(' and ')}.`,
+        `Sub-therapeutic vagal trunk coverage: align 40 mm oblate equator with cardia–fundus ablation line for ${missed.join(' and ')}.`,
       );
     }
   }
@@ -105,8 +120,12 @@ export function buildTelemetrySnapshot(params: {
     summaryBullets.push(`Active Patient Profile (${cohort.name}): ${cohort.clinicalSummary}`);
   }
 
-  const diameterMm = Number((9 + (catheter.inflationPct / 100) * 31).toFixed(1));
-  const lengthMm = Number((36 + (catheter.inflationPct / 100) * 4).toFixed(1));
+  const cryoAxes = getCryoSemiAxesMm(physicsFeedback.cryoEffectiveInflationPct);
+  const anchorAxes = getAnchorSemiAxesMm(physicsFeedback.anchorEffectiveInflationPct);
+  const diameterMm = Number((cryoAxes.x * 2).toFixed(1));
+  const lengthMm = Number((cryoAxes.y * 2).toFixed(1));
+  const anchorDiameterMm = Number((anchorAxes.x * 2).toFixed(1));
+  const anchorLengthMm = Number((anchorAxes.y * 2).toFixed(1));
 
   const snapshot: TelemetrySnapshot = {
     timestampIso: new Date().toISOString(),
@@ -125,14 +144,21 @@ export function buildTelemetrySnapshot(params: {
     catheter: {
       positionMm: catheter.positionMm,
       rotationDeg: catheter.rotationDeg,
-      inflationPct: Math.round(catheter.inflationPct),
+      insertionDepthMm: physicsFeedback.insertionDepthMm,
+      anchorStatus: physicsFeedback.anchorStatus,
+      anchorInflationPct: physicsFeedback.anchorEffectiveInflationPct,
+      anchorDiameterMm,
+      anchorLengthMm,
+      inflationPct: physicsFeedback.cryoEffectiveInflationPct,
       balloonDiameterMm: diameterMm,
       balloonLengthMm: lengthMm,
+      interBalloonGapMm: CATHETER_SPECS.interBalloonGapMm,
       freezeTimeSec: Math.round(catheter.freezeTimeSec),
     },
     targetMetrics: {
       vagalCoveragePct: vagalCoverage.coveragePct,
       meanBandTempC: Number(vagalCoverage.meanBandTempC.toFixed(1)),
+      ablationLineAlignmentPct: physicsFeedback.ablationLineAlignmentPct,
       lumenContainment: containment.status,
       lumenMarginMm: Number(containment.marginMm.toFixed(1)),
     },

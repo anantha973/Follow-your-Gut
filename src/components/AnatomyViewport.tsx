@@ -5,6 +5,7 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import type {
   AnatomyModelEntry,
   CameraPreset,
+  CatheterPhysicsFeedback,
   CatheterState,
   CtSliceFrame,
   CustomAssetCalibration,
@@ -26,10 +27,19 @@ import {
   extractWorldSurfacePoints,
   type SampledStructureGeometry,
 } from '../engine/distanceEngine';
+import {
+  SHAFT_NODE_COUNT,
+  solveCatheterPhysics,
+  type SolvedCatheterPhysics,
+} from '../engine/endoscopicPhysics';
 import { computeCtSliceFrame, type SliceableOrganEntry } from '../engine/ctSliceEngine';
 import { createProceduralMaterialFactory } from '../scene/proceduralMaterials';
 import { buildProceduralUpperAbdomen, type ProceduralAnatomyHandles } from '../scene/anatomyBuilder';
 import { buildBlizzardCryocatheter, type CryoCatheterHandles } from '../scene/catheterBuilder';
+import {
+  buildCardiaFundusTargetGuide,
+  type TargetGuideHandles,
+} from '../scene/targetGuideBuilder';
 import { createThermalHeatmapUniforms } from '../scene/thermalHeatmapShader';
 import {
   createAtelierStagePlinth,
@@ -65,6 +75,7 @@ interface AnatomyViewportProps {
   showHeatmap: boolean;
   showCalipers: boolean;
   showLabels: boolean;
+  showTargetGuide: boolean;
   selectedOrganId: OrganId | null;
   stomachCalibration: CustomAssetCalibration;
   catheterCalibration: CustomAssetCalibration;
@@ -74,6 +85,7 @@ interface AnatomyViewportProps {
     vagalCoverage: VagalCoverageInfo,
     containment: LumenContainmentInfo,
   ) => void;
+  onPhysicsFeedback: (feedback: CatheterPhysicsFeedback) => void;
   onCtSliceUpdate: (frame: CtSliceFrame | null) => void;
   onAssetsChange: (info: LoadedAssetInfo) => void;
   onAssetError: (msg: string | null) => void;
@@ -97,8 +109,8 @@ const CAMERA_VIEWS: Record<
     target: [84, 126, 86],
   },
   endoluminal: {
-    pos: [67, 166, 84],
-    target: [101, 131, 96],
+    pos: [67, 158, 86],
+    target: [104, 125, 98],
   },
 };
 
@@ -238,11 +250,13 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
   showHeatmap,
   showCalipers,
   showLabels,
+  showTargetGuide,
   selectedOrganId,
   stomachCalibration,
   catheterCalibration,
   onSelectOrgan,
   onReadingsUpdate,
+  onPhysicsFeedback,
   onCtSliceUpdate,
   onAssetsChange,
   onAssetError,
@@ -267,11 +281,13 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     showHeatmap,
     showCalipers,
     showLabels,
+    showTargetGuide,
     selectedOrganId,
     stomachCalibration,
     catheterCalibration,
     onSelectOrgan,
     onReadingsUpdate,
+    onPhysicsFeedback,
     onCtSliceUpdate,
     onAssetsChange,
     onAssetError,
@@ -289,11 +305,13 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     showHeatmap,
     showCalipers,
     showLabels,
+    showTargetGuide,
     selectedOrganId,
     stomachCalibration,
     catheterCalibration,
     onSelectOrgan,
     onReadingsUpdate,
+    onPhysicsFeedback,
     onCtSliceUpdate,
     onAssetsChange,
     onAssetError,
@@ -307,6 +325,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     syncAnatomyModifiers: () => void;
     syncSlice: (axis: SliceAxis, posMm: number) => void;
     syncCalibrations: () => void;
+    syncTargetGuide: (visible: boolean) => void;
     triggerCameraPreset: (preset: CameraPreset) => void;
     recomputeDistances: () => void;
   } | null>(null);
@@ -451,6 +470,15 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     scene.add(catheterHandles.root);
     scene.add(catheterHandles.shaftMesh);
 
+    const targetGuide: TargetGuideHandles = buildCardiaFundusTargetGuide();
+    scene.add(targetGuide.root);
+
+    const shaftPointsBuffer: THREE.Vector3[] = Array.from(
+      { length: SHAFT_NODE_COUNT },
+      () => new THREE.Vector3(),
+    );
+    let latestSolved: SolvedCatheterPhysics | null = null;
+
     // Multi-Model Registry (Procedural + Auto-Fetched UMCG GLB + User Dropped Models)
     const loadedAbdomenModels = new Map<string, NormalizedGlbAbdomenResult>();
     const modelEntries: AnatomyModelEntry[] = [
@@ -549,35 +577,56 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       requestRender();
     });
 
+    const solveAndApplyCatheter = (
+      posMm: [number, number, number],
+      rotDeg: [number, number, number],
+      c: CatheterState,
+    ): SolvedCatheterPhysics => {
+      const solved = solveCatheterPhysics({
+        positionMm: posMm,
+        rotationDeg: rotDeg,
+        anchorInflationPct: c.anchorInflationPct,
+        inflationPct: c.inflationPct,
+        hiatalShiftMm: propsRef.current.cohort.hiatalShiftMm,
+        enforceLumenCollision: true,
+        outShaftPoints: shaftPointsBuffer,
+      });
+      latestSolved = solved;
+      const effInfl = solved.feedback.cryoEffectiveInflationPct;
+      const isotherms = computeIsothermRadiiMm(c.freezeTimeSec, effInfl);
+      catheterHandles.updateFromPhysics(
+        solved,
+        isotherms,
+        propsRef.current.showIsotherms,
+        c.freezeTimeSec,
+      );
+      propsRef.current.onPhysicsFeedback(solved.feedback);
+      return solved;
+    };
+
     transformControls.addEventListener('objectChange', () => {
       if (!isGizmoDragging) return;
-      catheterHandles.root.position.x = THREE.MathUtils.clamp(
-        catheterHandles.root.position.x,
-        15,
-        165,
+      const rawX = THREE.MathUtils.clamp(catheterHandles.root.position.x, 25, 155);
+      const rawY = THREE.MathUtils.clamp(catheterHandles.root.position.y, 62, 208);
+      const rawZ = THREE.MathUtils.clamp(catheterHandles.root.position.z, 45, 145);
+      const e = catheterHandles.root.rotation;
+      const rawRot: [number, number, number] = [
+        Math.round(THREE.MathUtils.radToDeg(e.x)),
+        Math.round(THREE.MathUtils.radToDeg(e.y)),
+        Math.round(THREE.MathUtils.radToDeg(e.z)),
+      ];
+
+      const solved = solveAndApplyCatheter(
+        [rawX, rawY, rawZ],
+        rawRot,
+        propsRef.current.catheter,
       );
-      catheterHandles.root.position.y = THREE.MathUtils.clamp(
-        catheterHandles.root.position.y,
-        55,
-        178,
-      );
-      catheterHandles.root.position.z = THREE.MathUtils.clamp(
-        catheterHandles.root.position.z,
-        35,
-        155,
-      );
-      catheterHandles.updateShaftToEsophagus();
       recomputeDistances();
 
-      const p = catheterHandles.root.position;
-      const e = catheterHandles.root.rotation;
+      const p = solved.cryoCenter;
       propsRef.current.onCatheterTransform(
         [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10, Math.round(p.z * 10) / 10],
-        [
-          Math.round(THREE.MathUtils.radToDeg(e.x)),
-          Math.round(THREE.MathUtils.radToDeg(e.y)),
-          Math.round(THREE.MathUtils.radToDeg(e.z)),
-        ],
+        solved.rotationDeg,
       );
       requestRender();
     });
@@ -758,17 +807,24 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       }
 
       catheterHandles.root.updateMatrixWorld(true);
-      catheterHandles.root.getWorldPosition(_balloonCenter);
       const c = propsRef.current.catheter;
-      const semiAxes = catheterHandles.getBalloonSemiAxesMm(c.inflationPct);
-      const isotherms = computeIsothermRadiiMm(c.freezeTimeSec, c.inflationPct);
+      const solved =
+        latestSolved ??
+        solveAndApplyCatheter(c.positionMm, c.rotationDeg, c);
+      _balloonCenter.copy(solved.cryoCenter);
+      _balloonQuat.copy(solved.quaternion);
+      const effInfl = solved.feedback.cryoEffectiveInflationPct;
+      const isotherms = computeIsothermRadiiMm(c.freezeTimeSec, effInfl);
 
       const frame = computeCtSliceFrame({
         axis,
         positionMm: posMm,
         organs: sliceableOrgans,
         balloonCenter: _balloonCenter,
-        balloonSemiAxes: semiAxes,
+        balloonQuaternion: _balloonQuat,
+        balloonSemiAxes: solved.cryoSemiAxes,
+        anchorCenter: solved.anchorCenter,
+        anchorSemiAxes: solved.anchorSemiAxes,
         isotherms,
         freezeTimeSec: c.freezeTimeSec,
       });
@@ -782,14 +838,17 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       const c = propsRef.current.catheter;
       const cohort = propsRef.current.cohort;
 
-      catheterHandles.root.updateMatrixWorld(true);
-      catheterHandles.root.getWorldPosition(_balloonCenter);
-      catheterHandles.root.getWorldQuaternion(_balloonQuat);
-      const semiAxes = catheterHandles.getBalloonSemiAxesMm(c.inflationPct);
-      const isotherms = computeIsothermRadiiMm(c.freezeTimeSec, c.inflationPct);
+      const solved =
+        latestSolved ??
+        solveAndApplyCatheter(c.positionMm, c.rotationDeg, c);
+      _balloonCenter.copy(solved.cryoCenter);
+      _balloonQuat.copy(solved.quaternion);
+      const semiAxes = solved.cryoSemiAxes;
+      const effInfl = solved.feedback.cryoEffectiveInflationPct;
+      const isotherms = computeIsothermRadiiMm(c.freezeTimeSec, effInfl);
 
-      catheterHandles.updateState(
-        c.inflationPct,
+      catheterHandles.updateFromPhysics(
+        solved,
         isotherms,
         propsRef.current.showIsotherms,
         c.freezeTimeSec,
@@ -805,7 +864,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         isotherms.r0C,
       );
       heatmapUniforms.uCryoActive.value =
-        c.inflationPct >= 15 ? THREE.MathUtils.clamp(c.freezeTimeSec / 35, 0, 1) : 0;
+        effInfl >= 15 ? THREE.MathUtils.clamp(c.freezeTimeSec / 35, 0, 1) : 0;
       heatmapUniforms.uWallBufferMm.value = cohort.wallThicknessOffsetMm;
       heatmapUniforms.uHeatmapEnabled.value = propsRef.current.showHeatmap ? 1 : 0;
 
@@ -819,7 +878,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         sampledStructures,
         balloonPose,
         c.freezeTimeSec,
-        c.inflationPct,
+        effInfl,
         cohort.wallThicknessOffsetMm,
       );
       latestReadings = readings;
@@ -828,12 +887,12 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       const { info: vagalCoverage, sampleTempsC } = computeVagalBandCoverage(
         balloonPose,
         c.freezeTimeSec,
-        c.inflationPct,
+        effInfl,
         cohort.hiatalShiftMm,
       );
       anatomy.updateAblationBandColors(sampleTempsC);
 
-      // Stomach Lumen Containment check
+      // Stomach & Esophagus Lumen Containment check
       const containment = evaluateStomachContainment(
         _balloonCenter,
         customStomachObj ? customStomachObj.group : anatomy.organGroups.stomach,
@@ -858,6 +917,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       line: SVGLineElement;
     }
     const labelNodes = new Map<OrganId, HotspotDomEntry>();
+    const guideLabelNodes = new Map<string, HTMLDivElement>();
     const _projVec = new THREE.Vector3();
     const _projBalloon = new THREE.Vector3();
 
@@ -867,11 +927,78 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       labelLayerRef.current.appendChild(labelSvg);
     }
 
+    const updateGuideDimensionLabels = (w: number, h: number, isDark: boolean) => {
+      const layer = labelLayerRef.current;
+      if (!layer) return;
+
+      if (!propsRef.current.showTargetGuide) {
+        guideLabelNodes.forEach((el) => {
+          el.style.opacity = '0';
+        });
+        return;
+      }
+
+      const anchors = targetGuide.getLabelAnchors();
+      const defs: Array<{ id: string; text: string; pos: THREE.Vector3; accent: boolean }> = [
+        { id: 'fundus4cm', text: '4 cm Fundus', pos: anchors.fundusMid, accent: false },
+        { id: 'cardia4cm', text: '4 cm Cardia', pos: anchors.cardiaMid, accent: false },
+        { id: 'ablation4x4', text: '4×4 Ablation Line', pos: anchors.ablationMid, accent: true },
+      ];
+
+      for (const item of defs) {
+        let el = guideLabelNodes.get(item.id);
+        if (!el) {
+          el = document.createElement('div');
+          el.className =
+            'absolute top-0 left-0 pointer-events-none font-mono text-[10px] tracking-tight whitespace-nowrap px-1.5 py-0.5 rounded-[4px] border transition-opacity duration-150';
+          layer.appendChild(el);
+          guideLabelNodes.set(item.id, el);
+        }
+
+        _projVec.copy(item.pos).project(camera);
+        if (_projVec.z < -1 || _projVec.z > 1) {
+          el.style.opacity = '0';
+          continue;
+        }
+        const sx = (_projVec.x * 0.5 + 0.5) * w;
+        const sy = (-_projVec.y * 0.5 + 0.5) * h;
+        if (sx < 24 || sx > w - 24 || sy < 20 || sy > h - 86) {
+          el.style.opacity = '0';
+          continue;
+        }
+
+        el.textContent = item.text;
+        el.style.backgroundColor = isDark
+          ? 'rgba(16, 18, 21, 0.82)'
+          : 'rgba(255, 255, 255, 0.90)';
+        el.style.borderColor = item.accent
+          ? isDark
+            ? 'rgba(50, 159, 181, 0.65)'
+            : 'rgba(14, 116, 144, 0.55)'
+          : isDark
+            ? 'rgba(226, 232, 240, 0.25)'
+            : 'rgba(51, 65, 85, 0.28)';
+        el.style.color = item.accent
+          ? isDark
+            ? '#7DD3FC'
+            : '#0E7490'
+          : isDark
+            ? '#E2E8F0'
+            : '#334155';
+        el.style.transform = `translate3d(${Math.round(sx)}px, ${Math.round(sy)}px, 0) translate(-50%, -50%)`;
+        el.style.opacity = '1';
+      }
+    };
+
     const updateProjectedLabels = () => {
       const layer = labelLayerRef.current;
       if (!layer) return;
 
-      if (!propsRef.current.showLabels) {
+      const w = container.clientWidth || window.innerWidth;
+      const h = container.clientHeight || window.innerHeight;
+      const isDark = propsRef.current.theme === 'dark';
+
+      if (!propsRef.current.showLabels && !propsRef.current.showTargetGuide) {
         layer.style.display = 'none';
         return;
       }
@@ -880,11 +1007,21 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         layer.appendChild(labelSvg);
       }
 
-      const w = container.clientWidth || window.innerWidth;
-      const h = container.clientHeight || window.innerHeight;
+      updateGuideDimensionLabels(w, h, isDark);
+
+      if (!propsRef.current.showLabels) {
+        labelNodes.forEach((entry) => {
+          entry.pin.style.opacity = '0';
+          entry.pin.style.pointerEvents = 'none';
+          entry.pill.style.opacity = '0';
+          entry.pill.style.pointerEvents = 'none';
+          entry.line.setAttribute('opacity', '0');
+        });
+        return;
+      }
+
       const ctrls = propsRef.current.organControls;
       const selected = propsRef.current.selectedOrganId;
-      const isDark = propsRef.current.theme === 'dark';
 
       _projBalloon.copy(_balloonCenter).project(camera);
       const balloonSx = (_projBalloon.x * 0.5 + 0.5) * w;
@@ -1343,21 +1480,15 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       }
 
       stagePlinth.setTheme(isDark);
+      targetGuide.setTheme(isDark);
       updateProjectedLabels();
       requestRender();
     };
 
     const syncCatheter = (c: CatheterState) => {
       if (!isGizmoDragging) {
-        catheterHandles.root.position.set(c.positionMm[0], c.positionMm[1], c.positionMm[2]);
-        catheterHandles.root.rotation.set(
-          THREE.MathUtils.degToRad(c.rotationDeg[0]),
-          THREE.MathUtils.degToRad(c.rotationDeg[1]),
-          THREE.MathUtils.degToRad(c.rotationDeg[2]),
-          'XYZ',
-        );
+        solveAndApplyCatheter(c.positionMm, c.rotationDeg, c);
       }
-      catheterHandles.updateShaftToEsophagus();
 
       if (c.gizmoMode === 'off') {
         tcHelper.visible = false;
@@ -1369,6 +1500,12 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       }
 
       recomputeDistances();
+      requestRender();
+    };
+
+    const syncTargetGuide = (visible: boolean) => {
+      targetGuide.setVisible(visible);
+      updateProjectedLabels();
       requestRender();
     };
 
@@ -1471,6 +1608,11 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         );
         customStomachObj.group.updateMatrixWorld(true);
       }
+
+      targetGuide.setHiatalShift(cohort.hiatalShiftMm);
+
+      const c = propsRef.current.catheter;
+      solveAndApplyCatheter(c.positionMm, c.rotationDeg, c);
 
       rebuildSampledGeometries();
       recomputeDistances();
@@ -1701,6 +1843,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       syncAnatomyModifiers,
       syncSlice,
       syncCalibrations,
+      syncTargetGuide,
       triggerCameraPreset,
       recomputeDistances,
     };
@@ -1759,6 +1902,8 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
 
     // Initial scene population
     syncTheme(propsRef.current.theme);
+    targetGuide.setVisible(propsRef.current.showTargetGuide);
+    targetGuide.setHiatalShift(propsRef.current.cohort.hiatalShiftMm);
     rebuildSampledGeometries();
     syncOrgans(propsRef.current.organControls);
     syncSlice(propsRef.current.sliceAxis, propsRef.current.slicePositionMm);
@@ -1785,6 +1930,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       controls.dispose();
       anatomy.dispose();
       catheterHandles.dispose();
+      targetGuide.dispose();
       matFactory.dispose();
       loadedAbdomenModels.forEach((m) => m.dispose());
       loadedAbdomenModels.clear();
@@ -1811,6 +1957,8 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         entry.line.remove();
       });
       labelNodes.clear();
+      guideLabelNodes.forEach((el) => el.remove());
+      guideLabelNodes.clear();
       labelSvg.remove();
       controllerRef.current = null;
       loaderRef.current = null;
@@ -1830,6 +1978,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     catheter.rotationDeg[0],
     catheter.rotationDeg[1],
     catheter.rotationDeg[2],
+    catheter.anchorInflationPct,
     catheter.inflationPct,
     catheter.freezeTimeSec,
     catheter.gizmoMode,
@@ -1864,6 +2013,10 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
   useEffect(() => {
     controllerRef.current?.triggerCameraPreset(cameraPreset);
   }, [cameraPreset, cameraTriggerId]);
+
+  useEffect(() => {
+    controllerRef.current?.syncTargetGuide(showTargetGuide);
+  }, [showTargetGuide]);
 
   useEffect(() => {
     controllerRef.current?.requestRender();

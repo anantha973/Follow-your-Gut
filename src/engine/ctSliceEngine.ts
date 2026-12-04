@@ -46,6 +46,114 @@ function intersectEdge(
   out.lerpVectors(a, b, THREE.MathUtils.clamp(t, 0, 1));
 }
 
+const _rotMat = new THREE.Matrix3();
+
+interface RotatedEllipseSlice2D {
+  valid: boolean;
+  centerUV: [number, number];
+  radiusUV: [number, number];
+  angleRad: number;
+}
+
+/**
+ * Exact closed-form 2D rotated ellipse intersection of a 3D oriented ellipsoid
+ * (center, quaternion, semiAxes) with an axial (Y=pos), coronal (Z=pos), or
+ * sagittal (X=pos) millimeter slice plane.
+ */
+function sliceOrientedEllipsoid2D(
+  axis: SliceAxis,
+  positionMm: number,
+  center: THREE.Vector3,
+  quaternion: THREE.Quaternion,
+  semiAxes: THREE.Vector3,
+): RotatedEllipseSlice2D {
+  const effAxis = axis === 'none' ? 'axial' : axis;
+  const baseCenterUV = projectTo2D(center, effAxis);
+  const invA2 = 1 / Math.max(semiAxes.x * semiAxes.x, 0.25);
+  const invB2 = 1 / Math.max(semiAxes.y * semiAxes.y, 0.25);
+  const invC2 = 1 / Math.max(semiAxes.z * semiAxes.z, 0.25);
+
+  _rotMat.setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(quaternion));
+  const e = _rotMat.elements; // column-major: col0=(e0,e1,e2), col1=(e3,e4,e5), col2=(e6,e7,e8)
+
+  // Symmetric quadratic form Q = R * diag(invA2, invB2, invC2) * R^T
+  const Q = [
+    [0, 0, 0],
+    [0, 0, 0],
+    [0, 0, 0],
+  ];
+  const cols = [
+    [e[0], e[1], e[2]],
+    [e[3], e[4], e[5]],
+    [e[6], e[7], e[8]],
+  ];
+  const invSq = [invA2, invB2, invC2];
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 3; c++) {
+      Q[r][c] =
+        cols[0][r] * cols[0][c] * invSq[0] +
+        cols[1][r] * cols[1][c] * invSq[1] +
+        cols[2][r] * cols[2][c] * invSq[2];
+    }
+  }
+
+  // Axis indices: axial -> (U=X:0, V=Z:2, W=Y:1), coronal -> (U=X:0, V=Y:1, W=Z:2), sagittal -> (U=Z:2, V=Y:1, W=X:0)
+  const [uIdx, vIdx, wIdx] =
+    effAxis === 'axial' ? [0, 2, 1] : effAxis === 'coronal' ? [0, 1, 2] : [2, 1, 0];
+
+  const cW = wIdx === 0 ? center.x : wIdx === 1 ? center.y : center.z;
+  const dw = positionMm - cW;
+
+  const a00 = Q[uIdx][uIdx];
+  const a01 = Q[uIdx][vIdx];
+  const a11 = Q[vIdx][vIdx];
+  const b0 = Q[uIdx][wIdx];
+  const b1 = Q[vIdx][wIdx];
+  const qww = Q[wIdx][wIdx];
+
+  const det = a00 * a11 - a01 * a01;
+  if (det <= 1e-12) {
+    return { valid: false, centerUV: baseCenterUV, radiusUV: [0, 0], angleRad: 0 };
+  }
+
+  // Solve A * d0 = -dw * b
+  const inv00 = a11 / det;
+  const inv01 = -a01 / det;
+  const inv11 = a00 / det;
+
+  const du = -(inv00 * b0 + inv01 * b1) * dw;
+  const dv = -(inv01 * b0 + inv11 * b1) * dw;
+
+  const bInvAb = b0 * (inv00 * b0 + inv01 * b1) + b1 * (inv01 * b0 + inv11 * b1);
+  const rhs = 1 - dw * dw * (qww - bInvAb);
+  if (rhs <= 1e-4) {
+    return { valid: false, centerUV: baseCenterUV, radiusUV: [0, 0], angleRad: 0 };
+  }
+
+  // 2D ellipse matrix M = A / rhs; eigenvalues give exact semi-axes & rotation angle
+  const m00 = a00 / rhs;
+  const m01 = a01 / rhs;
+  const m11 = a11 / rhs;
+
+  const trace = m00 + m11;
+  const diff = m00 - m11;
+  const disc = Math.sqrt(diff * diff + 4 * m01 * m01);
+  const lam1 = Math.max((trace - disc) * 0.5, 1e-8); // smaller eigenvalue -> major radius
+  const lam2 = Math.max((trace + disc) * 0.5, 1e-8); // larger eigenvalue -> minor radius
+
+  const rMajor = 1 / Math.sqrt(lam1);
+  const rMinor = 1 / Math.sqrt(lam2);
+  // Principal eigenvector angle for lam1 in (U, V) space
+  const angleRad = 0.5 * Math.atan2(2 * m01, m00 - m11) + Math.PI * 0.5;
+
+  return {
+    valid: true,
+    centerUV: [baseCenterUV[0] + du, baseCenterUV[1] + dv],
+    radiusUV: [rMajor, rMinor],
+    angleRad,
+  };
+}
+
 /**
  * Intersects visible organ triangle meshes with the active axial/coronal/sagittal
  * millimeter plane to produce crisp real-time 2D CT cross-section contours.
@@ -55,7 +163,10 @@ export function computeCtSliceFrame(params: {
   positionMm: number;
   organs: SliceableOrganEntry[];
   balloonCenter: THREE.Vector3;
+  balloonQuaternion: THREE.Quaternion;
   balloonSemiAxes: THREE.Vector3;
+  anchorCenter: THREE.Vector3;
+  anchorSemiAxes: THREE.Vector3;
   isotherms: IsothermRadiiMm;
   freezeTimeSec: number;
 }): CtSliceFrame {
@@ -64,7 +175,10 @@ export function computeCtSliceFrame(params: {
     positionMm,
     organs,
     balloonCenter,
+    balloonQuaternion,
     balloonSemiAxes,
+    anchorCenter,
+    anchorSemiAxes,
     isotherms,
     freezeTimeSec,
   } = params;
@@ -158,38 +272,33 @@ export function computeCtSliceFrame(params: {
     }
   }
 
-  // Analytical cross-section of the 40x40 mm balloon ellipsoid at `positionMm`
-  const axisCoord = getCoordOnAxis(balloonCenter, axis === 'none' ? 'axial' : axis);
-  const perpRadius =
-    axis === 'axial'
-      ? balloonSemiAxes.y
-      : axis === 'coronal'
-        ? balloonSemiAxes.z
-        : balloonSemiAxes.x;
-  const delta = Math.abs(positionMm - axisCoord);
-  const ratioSq = (delta * delta) / Math.max(perpRadius * perpRadius, 1);
-
-  const balloonCenterUV = projectTo2D(balloonCenter, axis === 'none' ? 'axial' : axis);
-  const baseRU =
-    axis === 'sagittal' ? balloonSemiAxes.z : balloonSemiAxes.x;
-  const baseRV =
-    axis === 'axial' ? balloonSemiAxes.z : balloonSemiAxes.y;
-
-  let balloonCrossSectionValid = false;
-  let balloonRadiusUV: [number, number] = [0, 0];
-  if (ratioSq < 1) {
-    const scale = Math.sqrt(1 - ratioSq);
-    balloonCrossSectionValid = true;
-    balloonRadiusUV = [baseRU * scale, baseRV * scale];
-  }
+  const mainSlice = sliceOrientedEllipsoid2D(
+    axis,
+    positionMm,
+    balloonCenter,
+    balloonQuaternion,
+    balloonSemiAxes,
+  );
+  const anchorSlice = sliceOrientedEllipsoid2D(
+    axis,
+    positionMm,
+    anchorCenter,
+    balloonQuaternion,
+    anchorSemiAxes,
+  );
 
   return {
     axis,
     positionMm,
     organContours,
-    balloonCenterUV,
-    balloonRadiusUV,
-    balloonCrossSectionValid,
+    balloonCenterUV: mainSlice.centerUV,
+    balloonRadiusUV: mainSlice.radiusUV,
+    balloonAngleRad: mainSlice.angleRad,
+    balloonCrossSectionValid: mainSlice.valid,
+    anchorCenterUV: anchorSlice.centerUV,
+    anchorRadiusUV: anchorSlice.radiusUV,
+    anchorAngleRad: anchorSlice.angleRad,
+    anchorCrossSectionValid: anchorSlice.valid,
     isothermsMm: isotherms,
     freezeTimeSec,
   };

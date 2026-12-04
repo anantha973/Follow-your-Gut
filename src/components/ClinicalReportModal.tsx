@@ -75,14 +75,15 @@ export const ClinicalReportModal: React.FC<ClinicalReportModalProps> = ({
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3 rounded-md border border-border bg-surface-secondary">
               <div>
                 <div className="text-[11px] font-medium text-muted">
-                  Balloon
+                  Dual balloons
                 </div>
                 <div className="font-mono text-xs font-semibold tabular-nums text-foreground mt-0.5">
                   {telemetry.catheter.balloonDiameterMm}×
                   {telemetry.catheter.balloonLengthMm} mm
                 </div>
                 <div className="font-mono text-[10px] text-muted tabular-nums">
-                  {telemetry.catheter.inflationPct}% inflated
+                  Anchor {telemetry.catheter.anchorDiameterMm}×
+                  {telemetry.catheter.anchorLengthMm} mm
                 </div>
               </div>
               <div>

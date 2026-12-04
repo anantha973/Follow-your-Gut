@@ -10,6 +10,12 @@ import type {
   ProcedureWalkthroughStep,
 } from '../types/clinical';
 
+import {
+  computeCardiaFundusTargetFrame,
+  OPTIMAL_ANCHORED_PROGRESS,
+  sampleEndoscopicPose,
+} from './endoscopicPhysics';
+
 /**
  * World coordinate system matches `abdomen_anatomy.glb` (`Object_63 / frame_0`)
  * where 1 Three.js unit = 1 mm, Y-up, +X = anatomical Left, +Z = Anterior.
@@ -23,67 +29,34 @@ export const DEFAULT_CALIBRATION: CustomAssetCalibration = {
 };
 
 /**
- * Guided endoscopic trajectory through distal esophagus -> cardia -> proximal fundus
- * ablation line (matches Sedivention PDF page 3 oblique 4 cm x 4 cm target zone).
+ * Oblique proximal cardia–fundus ablation band curve calibrated to the 4 cm × 4 cm
+ * cardia/fundus measurement plane (where the 40 × 24 mm oblate cryo-balloon equator lies).
  */
-export const CARDIA_FUNDUS_SPLINE = new THREE.CatmullRomCurve3([
-  new THREE.Vector3(64, 156, 86),  // Distal abdominal esophagus / GEJ
-  new THREE.Vector3(82, 143, 93),  // Gastric cardia entry
-  new THREE.Vector3(98, 134, 96),  // Optimal proximal fundus ablation line
-  new THREE.Vector3(114, 124, 92), // Lateral fundus / greater curvature side
-  new THREE.Vector3(106, 104, 102), // Upper gastric body
-]);
+export const ABLATION_BAND_POINTS: THREE.Vector3[] =
+  computeCardiaFundusTargetFrame(0).ablationBandPoints;
 
-/**
- * Oblique proximal cardia–fundus ablation band curve used for both 3D visual
- * ring rendering and real-time Vagal Target Coverage % telemetry.
- */
-export const ABLATION_BAND_POINTS: THREE.Vector3[] = [
-  new THREE.Vector3(79, 148, 108),
-  new THREE.Vector3(96, 144, 114),
-  new THREE.Vector3(113, 134, 110),
-  new THREE.Vector3(119, 123, 95),
-  new THREE.Vector3(111, 122, 79),
-  new THREE.Vector3(93, 132, 75),
-  new THREE.Vector3(77, 143, 83),
-];
+export const ABLATION_BAND_CURVE = new THREE.CatmullRomCurve3(
+  ABLATION_BAND_POINTS,
+  true,
+);
 
-export const ABLATION_BAND_CURVE = new THREE.CatmullRomCurve3(ABLATION_BAND_POINTS, true);
-
-export function sampleCatheterPoseOnPath(pathProgress: number): {
+export function sampleCatheterPoseOnPath(
+  pathProgress: number,
+  hiatalShiftMm = 0,
+): {
   positionMm: [number, number, number];
   rotationDeg: [number, number, number];
 } {
-  const t = THREE.MathUtils.clamp(pathProgress, 0, 1);
-  const pos = CARDIA_FUNDUS_SPLINE.getPoint(t);
-  const tangent = CARDIA_FUNDUS_SPLINE.getTangent(t).normalize();
-
-  const quat = new THREE.Quaternion().setFromUnitVectors(
-    new THREE.Vector3(0, -1, 0),
-    tangent,
-  );
-  const euler = new THREE.Euler().setFromQuaternion(quat, 'XYZ');
-
-  return {
-    positionMm: [
-      Math.round(pos.x * 10) / 10,
-      Math.round(pos.y * 10) / 10,
-      Math.round(pos.z * 10) / 10,
-    ],
-    rotationDeg: [
-      Math.round(THREE.MathUtils.radToDeg(euler.x)),
-      Math.round(THREE.MathUtils.radToDeg(euler.y)),
-      Math.round(THREE.MathUtils.radToDeg(euler.z)),
-    ],
-  };
+  return sampleEndoscopicPose(pathProgress, hiatalShiftMm);
 }
 
 export const INITIAL_CATHETER_STATE: CatheterState = (() => {
-  const optimal = sampleCatheterPoseOnPath(0.5);
+  const optimal = sampleCatheterPoseOnPath(OPTIMAL_ANCHORED_PROGRESS, 0);
   return {
     positionMm: optimal.positionMm,
     rotationDeg: optimal.rotationDeg,
-    pathProgress: 0.5,
+    pathProgress: OPTIMAL_ANCHORED_PROGRESS,
+    anchorInflationPct: 100,
     inflationPct: 100,
     freezeTimeSec: 180,
     isFreezing: false,
@@ -165,14 +138,15 @@ export const COHORT_LIST: PatientCohortProfile[] = [
 export const PROCEDURE_WALKTHROUGH_STEPS: ProcedureWalkthroughStep[] = [
   {
     index: 0,
-    shortTitle: '1. Insert',
-    title: 'Step 1 · Endoscopic Insertion (GEJ Entry)',
+    shortTitle: '1. Slide In',
+    title: 'Step 1 · Endoscopic Esophageal Insertion',
     narration:
-      'Advance deflated Blizzard cryocatheter through the abdominal esophagus to the gastroesophageal junction (0 s, 10% profile).',
+      'Slide the deflated dual-balloon cryocatheter smoothly down inside the esophagus lumen toward the gastroesophageal junction.',
     catheter: {
-      ...sampleCatheterPoseOnPath(0.06),
-      pathProgress: 0.06,
-      inflationPct: 10,
+      ...sampleCatheterPoseOnPath(0.18, 0),
+      pathProgress: 0.18,
+      anchorInflationPct: 0,
+      inflationPct: 0,
       freezeTimeSec: 0,
       isFreezing: false,
       gizmoMode: 'off',
@@ -180,18 +154,20 @@ export const PROCEDURE_WALKTHROUGH_STEPS: ProcedureWalkthroughStep[] = [
     cohortId: 'standard',
     cameraPreset: 'surgical',
     sliceAxis: 'none',
-    slicePositionMm: 140,
+    slicePositionMm: 132,
+    showTargetGuide: true,
   },
   {
     index: 1,
-    shortTitle: '2. Seat Line',
-    title: 'Step 2 · Seat Along Cardia–Fundus Target Line',
+    shortTitle: '2. Anchor GEJ',
+    title: 'Step 2 · Inflate Proximal Cardia Anchoring Balloon',
     narration:
-      'Position catheter centrally inside the proximal stomach along the oblique vagal ablation line; verify lumen containment.',
+      'Advance past the GEJ and inflate the proximal 22 × 18 mm oval anchoring balloon against the inner stomach entrance to lock catheter depth.',
     catheter: {
-      ...sampleCatheterPoseOnPath(0.5),
-      pathProgress: 0.5,
-      inflationPct: 22,
+      ...sampleCatheterPoseOnPath(OPTIMAL_ANCHORED_PROGRESS, 0),
+      pathProgress: OPTIMAL_ANCHORED_PROGRESS,
+      anchorInflationPct: 100,
+      inflationPct: 0,
       freezeTimeSec: 0,
       isFreezing: false,
       gizmoMode: 'off',
@@ -199,17 +175,19 @@ export const PROCEDURE_WALKTHROUGH_STEPS: ProcedureWalkthroughStep[] = [
     cohortId: 'standard',
     cameraPreset: 'endoluminal',
     sliceAxis: 'none',
-    slicePositionMm: 140,
+    slicePositionMm: 132,
+    showTargetGuide: true,
   },
   {
     index: 2,
     shortTitle: '3. Inflate 4×4',
-    title: 'Step 3 · Inflate 4 cm × 4 cm Balloon',
+    title: 'Step 3 · Deploy 40 × 24 mm Oblate Cryo-Balloon',
     narration:
-      'Deploy full 40 × 40 mm balloon apposition against proximal gastric wall, bringing anterior and posterior vagal trunks within 2–4 mm.',
+      'With the cardia anchor seated, inflate the distal 40 × 24 mm oblate balloon so its 40 mm equatorial rim lies directly on the oblique 4 × 4 cm ablation line.',
     catheter: {
-      ...sampleCatheterPoseOnPath(0.5),
-      pathProgress: 0.5,
+      ...sampleCatheterPoseOnPath(OPTIMAL_ANCHORED_PROGRESS, 0),
+      pathProgress: OPTIMAL_ANCHORED_PROGRESS,
+      anchorInflationPct: 100,
       inflationPct: 100,
       freezeTimeSec: 0,
       isFreezing: false,
@@ -218,17 +196,19 @@ export const PROCEDURE_WALKTHROUGH_STEPS: ProcedureWalkthroughStep[] = [
     cohortId: 'standard',
     cameraPreset: 'surgical',
     sliceAxis: 'none',
-    slicePositionMm: 140,
+    slicePositionMm: 132,
+    showTargetGuide: true,
   },
   {
     index: 3,
     shortTitle: '4. 180s Freeze',
-    title: 'Step 4 · 180 s Therapeutic Cryo-Ablation',
+    title: 'Step 4 · 180 s Therapeutic Vagal Cryo-Ablation',
     narration:
-      'At 180 s (2 mm = -41.4 °C, 4 mm = -33.0 °C, 6 mm = +8.0 °C), vagal trunks reach lethal ablation while sharp drop-off spares adjacent organs.',
+      'At 180 s (2 mm = -41.4 °C, 4 mm = -33.0 °C, 6 mm = +8.0 °C), anterior and posterior vagal trunks reach lethal ablation while adjacent organs remain protected.',
     catheter: {
-      ...sampleCatheterPoseOnPath(0.5),
-      pathProgress: 0.5,
+      ...sampleCatheterPoseOnPath(OPTIMAL_ANCHORED_PROGRESS, 0),
+      pathProgress: OPTIMAL_ANCHORED_PROGRESS,
+      anchorInflationPct: 100,
       inflationPct: 100,
       freezeTimeSec: 180,
       isFreezing: false,
@@ -237,18 +217,19 @@ export const PROCEDURE_WALKTHROUGH_STEPS: ProcedureWalkthroughStep[] = [
     cohortId: 'standard',
     cameraPreset: 'surgical',
     sliceAxis: 'none',
-    slicePositionMm: 140,
+    slicePositionMm: 132,
+    showTargetGuide: true,
   },
   {
     index: 4,
     shortTitle: '5. 360s Stress',
     title: 'Step 5 · 360 s & Enlarged Liver CT Stress Test',
     narration:
-      'Extend freeze to 360 s (6 mm = -6.8 °C) with enlarged left liver lobe in Axial CT view to inspect localized surface thermal footprint.',
+      'Extend freeze to 360 s (6 mm = -6.8 °C) with enlarged left liver lobe in Axial CT view to inspect the rotated oblate cross-section and hepatic proximity.',
     catheter: {
-      positionMm: [86, 138, 105],
-      rotationDeg: [6, -8, 40],
-      pathProgress: 0.44,
+      ...sampleCatheterPoseOnPath(0.6, 0),
+      pathProgress: 0.6,
+      anchorInflationPct: 100,
       inflationPct: 100,
       freezeTimeSec: 360,
       isFreezing: false,
@@ -257,7 +238,8 @@ export const PROCEDURE_WALKTHROUGH_STEPS: ProcedureWalkthroughStep[] = [
     cohortId: 'hepatomegaly',
     cameraPreset: 'axial',
     sliceAxis: 'axial',
-    slicePositionMm: 142,
+    slicePositionMm: 128,
+    showTargetGuide: false,
   },
 ];
 
@@ -463,10 +445,12 @@ export const CLINICAL_PRESETS: ClinicalPreset[] = [
   {
     id: 'optimal_180s',
     label: 'Optimal Target (180 s)',
-    description: '4×4 cm balloon seated at cardia–fundus ablation line; vagal trunks ablated, organs protected.',
+    description:
+      'Proximal anchor fixed at cardia; 40 × 24 mm oblate cryo-balloon aligned along 4 × 4 cm vagal line.',
     catheter: {
-      ...sampleCatheterPoseOnPath(0.5),
-      pathProgress: 0.5,
+      ...sampleCatheterPoseOnPath(OPTIMAL_ANCHORED_PROGRESS, 0),
+      pathProgress: OPTIMAL_ANCHORED_PROGRESS,
+      anchorInflationPct: 100,
       inflationPct: 100,
       freezeTimeSec: 180,
       isFreezing: false,
@@ -478,10 +462,12 @@ export const CLINICAL_PRESETS: ClinicalPreset[] = [
   {
     id: 'extended_360s',
     label: 'Extended Freeze (360 s)',
-    description: 'Full 360 s freeze cycle showing 6 mm tissue dropping to -6.8 °C and sharper risk boundary.',
+    description:
+      'Full 360 s freeze cycle showing 6 mm tissue dropping to -6.8 °C and sharper risk boundary.',
     catheter: {
-      ...sampleCatheterPoseOnPath(0.5),
-      pathProgress: 0.5,
+      ...sampleCatheterPoseOnPath(OPTIMAL_ANCHORED_PROGRESS, 0),
+      pathProgress: OPTIMAL_ANCHORED_PROGRESS,
+      anchorInflationPct: 100,
       inflationPct: 100,
       freezeTimeSec: 360,
       isFreezing: false,
@@ -493,27 +479,29 @@ export const CLINICAL_PRESETS: ClinicalPreset[] = [
   {
     id: 'phrenic_risk',
     label: 'High Diaphragm Risk',
-    description: 'Superior migration toward left hemidiaphragm bringing phrenic nerve into thermal danger.',
+    description:
+      'Sliding hiatal hernia shifts cardia and fundus +16 mm superiorly toward left hemidiaphragm and phrenic nerve.',
     catheter: {
-      positionMm: [98, 152, 92],
-      rotationDeg: [-6, 4, 28],
-      pathProgress: 0.25,
+      ...sampleCatheterPoseOnPath(OPTIMAL_ANCHORED_PROGRESS, 16),
+      pathProgress: OPTIMAL_ANCHORED_PROGRESS,
+      anchorInflationPct: 100,
       inflationPct: 100,
       freezeTimeSec: 240,
       isFreezing: false,
     },
-    liverEnlargement: 0,
+    liverEnlargement: 0.2,
     cohortId: 'hiatal_hernia',
     cameraPreset: 'coronal',
   },
   {
     id: 'enlarged_liver',
     label: 'Enlarged Left Liver',
-    description: 'Hepatomegaly extending the left hepatic lobe across the anterior fundus into ≤ 50 mm risk zone.',
+    description:
+      'Hepatomegaly extending the left hepatic lobe across the anterior fundus into ≤ 50 mm risk zone.',
     catheter: {
-      positionMm: [84, 136, 106],
-      rotationDeg: [8, -10, 42],
-      pathProgress: 0.42,
+      ...sampleCatheterPoseOnPath(0.6, 0),
+      pathProgress: 0.6,
+      anchorInflationPct: 100,
       inflationPct: 100,
       freezeTimeSec: 210,
       isFreezing: false,

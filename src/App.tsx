@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import type {
   CameraPreset,
+  CatheterPhysicsFeedback,
   CatheterState,
   ClinicalPreset,
   CohortId,
@@ -31,6 +32,7 @@ import {
   PROCEDURE_WALKTHROUGH_STEPS,
   sampleCatheterPoseOnPath,
 } from './engine/clinicalPresets';
+import { OPTIMAL_ANCHORED_PROGRESS } from './engine/endoscopicPhysics';
 import { computeIsothermRadiiMm } from './engine/cryoPhysics';
 import { buildTelemetrySnapshot } from './engine/telemetryBuilder';
 import {
@@ -84,6 +86,7 @@ export default function App() {
   const [showHeatmap, setShowHeatmap] = useState(true);
   const [showCalipers, setShowCalipers] = useState(true);
   const [showLabels, setShowLabels] = useState(true);
+  const [showTargetGuide, setShowTargetGuide] = useState(true);
 
   const [selectedOrganId, setSelectedOrganId] = useState<OrganId | null>(null);
 
@@ -98,6 +101,26 @@ export default function App() {
     status: 'contained',
     marginMm: 10,
     message: 'Balloon safely contained inside proximal stomach lumen.',
+  });
+  const [physicsFeedback, setPhysicsFeedback] = useState<CatheterPhysicsFeedback>({
+    anchorStatus: 'anchored_at_cardia',
+    cryoEffectiveInflationPct: INITIAL_CATHETER_STATE.inflationPct,
+    anchorEffectiveInflationPct: INITIAL_CATHETER_STATE.anchorInflationPct,
+    cryoEsophagusCapped: false,
+    anchorEsophagusCapped: false,
+    wallContactMm: 0,
+    insertionDepthMm: 96,
+    ablationLineAlignmentPct: 96,
+  });
+
+  // Auto-Deploy / Retract endoscopic animation sequence
+  const [autoDeployPhase, setAutoDeployPhase] = useState<
+    'idle' | 'deploy' | 'retract'
+  >('idle');
+  const retractStartRef = useRef({
+    pathProgress: INITIAL_CATHETER_STATE.pathProgress,
+    anchorInflationPct: INITIAL_CATHETER_STATE.anchorInflationPct,
+    inflationPct: INITIAL_CATHETER_STATE.inflationPct,
   });
 
   const [ctSliceFrame, setCtSliceFrame] = useState<CtSliceFrame | null>(null);
@@ -163,6 +186,7 @@ export default function App() {
     const step =
       PROCEDURE_WALKTHROUGH_STEPS[idx] ?? PROCEDURE_WALKTHROUGH_STEPS[0];
     const cohort = PATIENT_COHORTS[step.cohortId];
+    setAutoDeployPhase('idle');
     setWalkthroughStep(step.index);
     setActiveCohortId(step.cohortId);
     setLiverEnlargement(cohort.liverEnlargement);
@@ -170,6 +194,7 @@ export default function App() {
       ...prev,
       ...step.catheter,
     }));
+    setShowTargetGuide(step.showTargetGuide ?? true);
     setCameraPreset(step.cameraPreset);
     setCameraTriggerId((n) => n + 1);
     setSliceAxis(step.sliceAxis);
@@ -250,12 +275,165 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  // Smooth Auto-Deploy / Retract Endoscopic Choreography Loop
+  useEffect(() => {
+    if (autoDeployPhase === 'idle') return;
+    let rafId = 0;
+    const startTs = performance.now();
+    const hiatalShift = activeCohort.hiatalShiftMm;
+
+    const easeInOut = (t: number) =>
+      t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+
+    const tick = (now: number) => {
+      const elapsedSec = (now - startTs) / 1000;
+
+      if (autoDeployPhase === 'deploy') {
+        // Phase 1 (0 -> 2.4s): Slide deflated catheter down esophagus to inner GEJ seat
+        // Phase 2 (2.4 -> 3.6s): Inflate proximal anchoring balloon 0 -> 100%
+        // Phase 3 (3.6 -> 5.2s): Inflate distal 40x24 mm oblate cryo-balloon 0 -> 100%
+        if (elapsedSec < 2.4) {
+          const u = easeInOut(Math.min(elapsedSec / 2.4, 1));
+          const progress = 0.06 + u * (OPTIMAL_ANCHORED_PROGRESS - 0.06);
+          const pose = sampleCatheterPoseOnPath(progress, hiatalShift);
+          setCatheter((prev) => ({
+            ...prev,
+            pathProgress: progress,
+            positionMm: pose.positionMm,
+            rotationDeg: pose.rotationDeg,
+            anchorInflationPct: 0,
+            inflationPct: 0,
+            freezeTimeSec: 0,
+            isFreezing: false,
+          }));
+        } else if (elapsedSec < 3.6) {
+          const u = easeInOut(Math.min((elapsedSec - 2.4) / 1.2, 1));
+          const pose = sampleCatheterPoseOnPath(
+            OPTIMAL_ANCHORED_PROGRESS,
+            hiatalShift,
+          );
+          setCatheter((prev) => ({
+            ...prev,
+            pathProgress: OPTIMAL_ANCHORED_PROGRESS,
+            positionMm: pose.positionMm,
+            rotationDeg: pose.rotationDeg,
+            anchorInflationPct: Math.round(u * 100),
+            inflationPct: 0,
+          }));
+        } else if (elapsedSec < 5.2) {
+          const u = easeInOut(Math.min((elapsedSec - 3.6) / 1.6, 1));
+          const pose = sampleCatheterPoseOnPath(
+            OPTIMAL_ANCHORED_PROGRESS,
+            hiatalShift,
+          );
+          setCatheter((prev) => ({
+            ...prev,
+            pathProgress: OPTIMAL_ANCHORED_PROGRESS,
+            positionMm: pose.positionMm,
+            rotationDeg: pose.rotationDeg,
+            anchorInflationPct: 100,
+            inflationPct: Math.round(u * 100),
+          }));
+        } else {
+          const pose = sampleCatheterPoseOnPath(
+            OPTIMAL_ANCHORED_PROGRESS,
+            hiatalShift,
+          );
+          setCatheter((prev) => ({
+            ...prev,
+            pathProgress: OPTIMAL_ANCHORED_PROGRESS,
+            positionMm: pose.positionMm,
+            rotationDeg: pose.rotationDeg,
+            anchorInflationPct: 100,
+            inflationPct: 100,
+          }));
+          setAutoDeployPhase('idle');
+          return;
+        }
+      } else {
+        // Retract sequence: deflate cryo -> deflate anchor -> withdraw smoothly into esophagus
+        const s = retractStartRef.current;
+        if (elapsedSec < 1.0) {
+          const u = easeInOut(Math.min(elapsedSec / 1.0, 1));
+          setCatheter((prev) => ({
+            ...prev,
+            inflationPct: Math.round(s.inflationPct * (1 - u)),
+            freezeTimeSec: 0,
+            isFreezing: false,
+          }));
+        } else if (elapsedSec < 1.8) {
+          const u = easeInOut(Math.min((elapsedSec - 1.0) / 0.8, 1));
+          setCatheter((prev) => ({
+            ...prev,
+            inflationPct: 0,
+            anchorInflationPct: Math.round(s.anchorInflationPct * (1 - u)),
+          }));
+        } else if (elapsedSec < 3.8) {
+          const u = easeInOut(Math.min((elapsedSec - 1.8) / 2.0, 1));
+          const progress = s.pathProgress + u * (0.08 - s.pathProgress);
+          const pose = sampleCatheterPoseOnPath(progress, hiatalShift);
+          setCatheter((prev) => ({
+            ...prev,
+            pathProgress: progress,
+            positionMm: pose.positionMm,
+            rotationDeg: pose.rotationDeg,
+            anchorInflationPct: 0,
+            inflationPct: 0,
+          }));
+        } else {
+          const pose = sampleCatheterPoseOnPath(0.08, hiatalShift);
+          setCatheter((prev) => ({
+            ...prev,
+            pathProgress: 0.08,
+            positionMm: pose.positionMm,
+            rotationDeg: pose.rotationDeg,
+            anchorInflationPct: 0,
+            inflationPct: 0,
+          }));
+          setAutoDeployPhase('idle');
+          return;
+        }
+      }
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [autoDeployPhase, activeCohort.hiatalShiftMm]);
+
+  const handleStartAutoDeploy = useCallback(() => {
+    setWalkthroughAutoPlay(false);
+    setShowTargetGuide(true);
+    setAutoDeployPhase('deploy');
+  }, []);
+
+  const handleRetractCatheter = useCallback(() => {
+    setWalkthroughAutoPlay(false);
+    retractStartRef.current = {
+      pathProgress: catheter.pathProgress,
+      anchorInflationPct: catheter.anchorInflationPct,
+      inflationPct: catheter.inflationPct,
+    };
+    setAutoDeployPhase('retract');
+  }, [
+    catheter.pathProgress,
+    catheter.anchorInflationPct,
+    catheter.inflationPct,
+  ]);
+
+  const handleCancelAutoDeploy = useCallback(() => {
+    setAutoDeployPhase('idle');
+  }, []);
+
   const handleUpdateCatheter = useCallback((patch: Partial<CatheterState>) => {
+    setAutoDeployPhase('idle');
     setCatheter((prev) => ({ ...prev, ...patch }));
   }, []);
 
   const handleCatheterTransform = useCallback(
     (posMm: [number, number, number], rotDeg: [number, number, number]) => {
+      setAutoDeployPhase('idle');
       setCatheter((prev) => ({
         ...prev,
         positionMm: posMm,
@@ -265,15 +443,34 @@ export default function App() {
     [],
   );
 
-  const handlePathProgressChange = useCallback((progress: number) => {
-    const pose = sampleCatheterPoseOnPath(progress);
-    setCatheter((prev) => ({
-      ...prev,
-      pathProgress: progress,
-      positionMm: pose.positionMm,
-      rotationDeg: pose.rotationDeg,
-    }));
-  }, []);
+  const handlePathProgressChange = useCallback(
+    (progress: number) => {
+      setAutoDeployPhase('idle');
+      setCatheter((prev) => {
+        // Mechanical cardia anchor lock: inflated proximal anchor holds at inner GEJ
+        let effectiveProgress = progress;
+        const anchorMinProgress = OPTIMAL_ANCHORED_PROGRESS - 0.04;
+        if (
+          prev.anchorInflationPct >= 45 &&
+          prev.pathProgress >= anchorMinProgress - 0.04 &&
+          effectiveProgress < anchorMinProgress
+        ) {
+          effectiveProgress = anchorMinProgress;
+        }
+        const pose = sampleCatheterPoseOnPath(
+          effectiveProgress,
+          activeCohort.hiatalShiftMm,
+        );
+        return {
+          ...prev,
+          pathProgress: effectiveProgress,
+          positionMm: pose.positionMm,
+          rotationDeg: pose.rotationDeg,
+        };
+      });
+    },
+    [activeCohort.hiatalShiftMm],
+  );
 
   const handleUpdateOrgan = useCallback(
     (id: OrganId, patch: Partial<OrganControlState>) => {
@@ -287,8 +484,20 @@ export default function App() {
 
   const handleSelectCohort = useCallback((cohortId: CohortId) => {
     const cohort = PATIENT_COHORTS[cohortId];
+    setAutoDeployPhase('idle');
     setActiveCohortId(cohortId);
     setLiverEnlargement(cohort.liverEnlargement);
+    setCatheter((prev) => {
+      const pose = sampleCatheterPoseOnPath(
+        prev.pathProgress,
+        cohort.hiatalShiftMm,
+      );
+      return {
+        ...prev,
+        positionMm: pose.positionMm,
+        rotationDeg: pose.rotationDeg,
+      };
+    });
   }, []);
 
   const handleReadingsUpdate = useCallback(
@@ -336,6 +545,7 @@ export default function App() {
 
   const handleApplyPreset = useCallback((preset: ClinicalPreset) => {
     setWalkthroughAutoPlay(false);
+    setAutoDeployPhase('idle');
     setCatheter((prev) => ({
       ...prev,
       ...preset.catheter,
@@ -374,8 +584,12 @@ export default function App() {
   }, [applyWalkthroughStep]);
 
   const isotherms = useMemo(
-    () => computeIsothermRadiiMm(catheter.freezeTimeSec, catheter.inflationPct),
-    [catheter.freezeTimeSec, catheter.inflationPct],
+    () =>
+      computeIsothermRadiiMm(
+        catheter.freezeTimeSec,
+        physicsFeedback.cryoEffectiveInflationPct,
+      ),
+    [catheter.freezeTimeSec, physicsFeedback.cryoEffectiveInflationPct],
   );
 
   const activeModelEntry =
@@ -386,6 +600,7 @@ export default function App() {
     () =>
       buildTelemetrySnapshot({
         catheter,
+        physicsFeedback,
         isotherms,
         readings,
         cohort: activeCohort,
@@ -398,6 +613,7 @@ export default function App() {
       }),
     [
       catheter,
+      physicsFeedback,
       isotherms,
       readings,
       activeCohort,
@@ -412,6 +628,11 @@ export default function App() {
   const leftRailContent = (
     <LeftControlRail
       catheter={catheter}
+      physicsFeedback={physicsFeedback}
+      autoDeployPhase={autoDeployPhase}
+      onStartAutoDeploy={handleStartAutoDeploy}
+      onRetractCatheter={handleRetractCatheter}
+      onCancelAutoDeploy={handleCancelAutoDeploy}
       onUpdateCatheter={handleUpdateCatheter}
       onPathProgressChange={handlePathProgressChange}
       onApplyPreset={handleApplyPreset}
@@ -604,11 +825,13 @@ export default function App() {
             showHeatmap={showHeatmap}
             showCalipers={showCalipers}
             showLabels={showLabels}
+            showTargetGuide={showTargetGuide}
             selectedOrganId={selectedOrganId}
             stomachCalibration={stomachCalibration}
             catheterCalibration={catheterCalibration}
             onSelectOrgan={setSelectedOrganId}
             onReadingsUpdate={handleReadingsUpdate}
+            onPhysicsFeedback={setPhysicsFeedback}
             onCtSliceUpdate={setCtSliceFrame}
             onAssetsChange={setAssetInfo}
             onAssetError={setAssetError}
@@ -649,6 +872,8 @@ export default function App() {
               onToggleLabels={() => setShowLabels((v) => !v)}
               showIsotherms={showIsotherms}
               onToggleIsotherms={() => setShowIsotherms((v) => !v)}
+              showTargetGuide={showTargetGuide}
+              onToggleTargetGuide={() => setShowTargetGuide((v) => !v)}
             />
           </div>
         </main>

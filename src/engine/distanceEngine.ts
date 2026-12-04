@@ -9,6 +9,10 @@ import type {
 } from '../types/clinical';
 import { evaluateCryoTempC } from './cryoPhysics';
 import { ABLATION_BAND_CURVE } from './clinicalPresets';
+import {
+  evalLumenSDF,
+  getEsophagealLumenModel,
+} from './endoscopicPhysics';
 
 export interface SampledStructureGeometry {
   id: OrganId;
@@ -340,8 +344,8 @@ export function computeVagalBandCoverage(
 
 /**
  * Evaluates whether the balloon cryocatheter is safely contained inside the
- * stomach lumen envelope (supports both procedural proximal stomach and any
- * custom imported stomach mesh via world bounding-envelope + radial lumen check).
+ * esophagus/stomach lumen envelope (supports both unified procedural lumen SDF
+ * and custom imported stomach CAD meshes).
  */
 export function evaluateStomachContainment(
   balloonCenter: THREE.Vector3,
@@ -389,43 +393,42 @@ export function evaluateStomachContainment(
     }
   }
 
-  // Analytical multi-lobe gastric lumen envelope matching the procedural stomach
-  // (Fundus dome + Upper body + Antrum + Cardia entry, shifted by hiatalShiftMm)
-  const lobes = [
-    { cx: 100, cy: 134 + hiatalShiftMm, cz: 94, rx: 31, ry: 27, rz: 26 }, // Gastric fundus
-    { cx: 104, cy: 108 + hiatalShiftMm, cz: 100, rx: 28, ry: 28, rz: 24 }, // Upper body
-    { cx: 74, cy: 76 + hiatalShiftMm, cz: 112, rx: 28, ry: 24, rz: 22 }, // Mid body / antrum
-    { cx: 72, cy: 152 + hiatalShiftMm, cz: 88, rx: 16, ry: 18, rz: 16 }, // Cardia / GEJ
-  ];
+  const lumenModel = getEsophagealLumenModel(hiatalShiftMm);
+  const sdf = evalLumenSDF(balloonCenter, lumenModel);
+  const marginMm = sdf.signedDistMm;
 
-  let bestMarginMm = -Infinity;
-  for (const lobe of lobes) {
-    const dx = (balloonCenter.x - lobe.cx) / lobe.rx;
-    const dy = (balloonCenter.y - lobe.cy) / lobe.ry;
-    const dz = (balloonCenter.z - lobe.cz) / lobe.rz;
-    const normDist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-    const meanR = (lobe.rx + lobe.ry + lobe.rz) / 3;
-    const margin = (1.0 - normDist) * meanR;
-    if (margin > bestMarginMm) bestMarginMm = margin;
-  }
-
-  if (bestMarginMm < -2.5) {
+  if (sdf.region === 'esophagus') {
+    if (marginMm < -1.0) {
+      return {
+        status: 'outside_lumen',
+        marginMm,
+        message: 'Catheter tip constrained against esophageal wall.',
+      };
+    }
     return {
-      status: 'outside_lumen',
-      marginMm: bestMarginMm,
-      message: `Balloon misplaced ${Math.abs(bestMarginMm).toFixed(1)} mm outside gastric lumen — reposition along cardia–fundus spline.`,
+      status: 'contained',
+      marginMm,
+      message: `Advancing inside esophageal lumen (${marginMm.toFixed(1)} mm inner clearance).`,
     };
   }
-  if (bestMarginMm < 5.5) {
+
+  if (marginMm < -2.5) {
+    return {
+      status: 'outside_lumen',
+      marginMm,
+      message: `Balloon constrained at gastric lumen boundary (${Math.abs(marginMm).toFixed(1)} mm).`,
+    };
+  }
+  if (marginMm < 6.0) {
     return {
       status: 'wall_margin',
-      marginMm: bestMarginMm,
-      message: `Tight gastric wall apposition (${bestMarginMm.toFixed(1)} mm inner margin).`,
+      marginMm,
+      message: `Compliant gastric wall apposition (${marginMm.toFixed(1)} mm inner margin).`,
     };
   }
   return {
     status: 'contained',
-    marginMm: bestMarginMm,
-    message: 'Balloon safely contained inside proximal stomach lumen.',
+    marginMm,
+    message: 'Dual-balloon catheter safely contained inside proximal stomach lumen.',
   };
 }

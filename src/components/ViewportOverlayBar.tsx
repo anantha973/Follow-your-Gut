@@ -1,5 +1,5 @@
 import React from 'react';
-import { Flame, Layers, Ruler, Tag } from 'lucide-react';
+import { Crosshair, Flame, Layers, Ruler, Tag } from 'lucide-react';
 
 interface ViewportOverlayBarProps {
   showHeatmap: boolean;
@@ -10,6 +10,8 @@ interface ViewportOverlayBarProps {
   onToggleLabels: () => void;
   showIsotherms: boolean;
   onToggleIsotherms: () => void;
+  showTargetGuide: boolean;
+  onToggleTargetGuide: () => void;
 }
 
 export const ViewportOverlayBar: React.FC<ViewportOverlayBarProps> = ({
@@ -21,6 +23,8 @@ export const ViewportOverlayBar: React.FC<ViewportOverlayBarProps> = ({
   onToggleLabels,
   showIsotherms,
   onToggleIsotherms,
+  showTargetGuide,
+  onToggleTargetGuide,
 }) => {
   const toggles = [
     {
@@ -55,12 +59,20 @@ export const ViewportOverlayBar: React.FC<ViewportOverlayBarProps> = ({
       icon: Layers,
       dotClass: 'bg-accent',
     },
+    {
+      id: 'targetGuide',
+      label: '4×4 Guide',
+      active: showTargetGuide,
+      onClick: onToggleTargetGuide,
+      icon: Crosshair,
+      dotClass: 'bg-accent',
+    },
   ];
 
   return (
     <div className="pointer-events-auto max-w-full flex flex-col 2xl:flex-row items-center justify-center gap-1.5 2xl:gap-2 p-1 rounded-[10px] bg-surface/95 backdrop-blur-md border border-border shadow-md">
-      {/* 4 Quiet-Chrome Viewport Layer Toggles */}
-      <div className="flex items-center gap-1">
+      {/* 5 Quiet-Chrome Viewport Layer Toggles */}
+      <div className="flex flex-wrap items-center justify-center gap-1">
         {toggles.map((item) => {
           const Icon = item.icon;
           return (

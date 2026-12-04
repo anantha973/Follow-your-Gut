@@ -102,12 +102,29 @@ export const CtSliceInset: React.FC<CtSliceInsetProps> = ({
       ctx.stroke();
     }
 
-    // Balloon cross-section + exact 2 mm, 4 mm, and 6 mm cryo zones
+    // Proximal anchoring balloon cross-section (warm silicone outline)
+    if (frame.anchorCrossSectionValid) {
+      const ax = toPxX(frame.anchorCenterUV[0]);
+      const ay = toPxY(frame.anchorCenterUV[1]);
+      const arx = Math.max(frame.anchorRadiusUV[0] / mmPerPx, 1.5);
+      const ary = Math.max(frame.anchorRadiusUV[1] / mmPerPx, 1.5);
+      ctx.fillStyle = 'rgba(216, 199, 168, 0.22)';
+      ctx.strokeStyle = '#E5B869';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.ellipse(ax, ay, arx, ary, -frame.anchorAngleRad, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Distal oblate cryo-balloon cross-section + exact 2 mm, 4 mm, and 6 mm cryo zones
     if (frame.balloonCrossSectionValid) {
       const bx = toPxX(frame.balloonCenterUV[0]);
       const by = toPxY(frame.balloonCenterUV[1]);
       const rxPx = frame.balloonRadiusUV[0] / mmPerPx;
       const ryPx = frame.balloonRadiusUV[1] / mmPerPx;
+      const rotCanvas = -frame.balloonAngleRad;
 
       const r6x = rxPx + 6 / mmPerPx;
       const r6y = ryPx + 6 / mmPerPx;
@@ -118,7 +135,7 @@ export const CtSliceInset: React.FC<CtSliceInsetProps> = ({
       ctx.lineWidth = 1.1;
       ctx.setLineDash([3, 2]);
       ctx.beginPath();
-      ctx.ellipse(bx, by, r6x, r6y, 0, 0, Math.PI * 2);
+      ctx.ellipse(bx, by, r6x, r6y, rotCanvas, 0, Math.PI * 2);
       ctx.stroke();
 
       const r4x = rxPx + 4 / mmPerPx;
@@ -127,7 +144,7 @@ export const CtSliceInset: React.FC<CtSliceInsetProps> = ({
       ctx.lineWidth = 1.15;
       ctx.setLineDash([2, 2]);
       ctx.beginPath();
-      ctx.ellipse(bx, by, r4x, r4y, 0, 0, Math.PI * 2);
+      ctx.ellipse(bx, by, r4x, r4y, rotCanvas, 0, Math.PI * 2);
       ctx.stroke();
 
       const r2x = rxPx + 2 / mmPerPx;
@@ -136,7 +153,7 @@ export const CtSliceInset: React.FC<CtSliceInsetProps> = ({
       ctx.lineWidth = 1.3;
       ctx.setLineDash([]);
       ctx.beginPath();
-      ctx.ellipse(bx, by, r2x, r2y, 0, 0, Math.PI * 2);
+      ctx.ellipse(bx, by, r2x, r2y, rotCanvas, 0, Math.PI * 2);
       ctx.stroke();
 
       ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
@@ -148,7 +165,7 @@ export const CtSliceInset: React.FC<CtSliceInsetProps> = ({
         by,
         Math.max(rxPx, 1.5),
         Math.max(ryPx, 1.5),
-        0,
+        rotCanvas,
         0,
         Math.PI * 2,
       );

@@ -11,6 +11,8 @@ import {
   Tabs,
 } from '@heroui/react';
 import {
+  ArrowDownToLine,
+  ArrowUpFromLine,
   ChevronDown,
   Compass,
   Eye,
@@ -22,8 +24,10 @@ import {
   RotateCcw,
   RotateCw,
   Snowflake,
+  Square,
 } from 'lucide-react';
 import type {
+  CatheterPhysicsFeedback,
   CatheterState,
   ClinicalPreset,
   CohortId,
@@ -40,9 +44,18 @@ import {
   COHORT_LIST,
   INITIAL_CATHETER_STATE,
 } from '../engine/clinicalPresets';
+import {
+  getAnchorSemiAxesMm,
+  getCryoSemiAxesMm,
+} from '../engine/endoscopicPhysics';
 
 interface LeftControlRailProps {
   catheter: CatheterState;
+  physicsFeedback: CatheterPhysicsFeedback;
+  autoDeployPhase: 'idle' | 'deploy' | 'retract';
+  onStartAutoDeploy: () => void;
+  onRetractCatheter: () => void;
+  onCancelAutoDeploy: () => void;
   onUpdateCatheter: (patch: Partial<CatheterState>) => void;
   onPathProgressChange: (progress: number) => void;
   onApplyPreset: (preset: ClinicalPreset) => void;
@@ -87,6 +100,11 @@ function sliderNum(v: number | number[]): number {
 
 export const LeftControlRail: React.FC<LeftControlRailProps> = ({
   catheter,
+  physicsFeedback,
+  autoDeployPhase,
+  onStartAutoDeploy,
+  onRetractCatheter,
+  onCancelAutoDeploy,
   onUpdateCatheter,
   onPathProgressChange,
   onApplyPreset,
@@ -108,8 +126,21 @@ export const LeftControlRail: React.FC<LeftControlRailProps> = ({
 }) => {
   const [finePositionOpen, setFinePositionOpen] = useState(false);
 
-  const diameterMm = (9 + (catheter.inflationPct / 100) * 31).toFixed(1);
-  const lengthMm = (36 + (catheter.inflationPct / 100) * 4).toFixed(1);
+  const cryoAxes = getCryoSemiAxesMm(physicsFeedback.cryoEffectiveInflationPct);
+  const anchorAxes = getAnchorSemiAxesMm(
+    physicsFeedback.anchorEffectiveInflationPct,
+  );
+  const cryoDiamMm = (cryoAxes.x * 2).toFixed(1);
+  const cryoLenMm = (cryoAxes.y * 2).toFixed(1);
+  const anchorDiamMm = (anchorAxes.x * 2).toFixed(1);
+  const anchorLenMm = (anchorAxes.y * 2).toFixed(1);
+
+  const anchorStatusMeta =
+    physicsFeedback.anchorStatus === 'anchored_at_cardia'
+      ? { label: 'Anchored · Cardia', cls: 'text-accent font-medium' }
+      : physicsFeedback.anchorStatus === 'in_esophagus'
+        ? { label: 'Esophageal lumen', cls: 'text-muted' }
+        : { label: 'Gastric lumen (unseated)', cls: 'text-warning' };
 
   const selectedModel = assetInfo.models.find(
     (m) => m.id === assetInfo.activeModelId,
@@ -131,17 +162,20 @@ export const LeftControlRail: React.FC<LeftControlRailProps> = ({
     <div className="clinical-rail flex flex-col h-full bg-surface text-foreground">
       {/* Scrollable Rail Body */}
       <div className="flex-1 overflow-y-auto clinical-scroll px-4 py-3.5 space-y-4">
-        {/* SECTION 1: Balloon positioning */}
-        <section className="space-y-3" aria-label="Balloon positioning">
+        {/* SECTION 1: Endoscopic catheter & dual balloons */}
+        <section className="space-y-3" aria-label="Catheter and dual balloons">
           <div className="flex items-center justify-between">
             <h2 className="text-xs font-semibold text-foreground">
-              Balloon positioning
+              Catheter &amp; dual balloons
             </h2>
             <Button
               size="sm"
               variant="ghost"
               className="h-6 px-2 text-[11px] text-muted hover:text-foreground min-w-0 rounded-[6px]"
-              onPress={() => onUpdateCatheter(INITIAL_CATHETER_STATE)}
+              onPress={() => {
+                onCancelAutoDeploy();
+                onUpdateCatheter(INITIAL_CATHETER_STATE);
+              }}
             >
               <RotateCcw className="w-3 h-3" />
               Reset
@@ -177,7 +211,55 @@ export const LeftControlRail: React.FC<LeftControlRailProps> = ({
             </Tabs.ListContainer>
           </Tabs>
 
-          {/* Cardia-Fundus Spline Position */}
+          {/* Auto-Deploy / Retract Endoscopic Sequence */}
+          <div className="grid grid-cols-2 gap-1.5">
+            <Button
+              size="sm"
+              variant={autoDeployPhase === 'deploy' ? 'secondary' : 'primary'}
+              className="h-7 px-2.5 text-[11px] font-medium rounded-[6px]"
+              onPress={() =>
+                autoDeployPhase === 'deploy'
+                  ? onCancelAutoDeploy()
+                  : onStartAutoDeploy()
+              }
+            >
+              {autoDeployPhase === 'deploy' ? (
+                <>
+                  <Square className="w-3 h-3" />
+                  Stop deploy
+                </>
+              ) : (
+                <>
+                  <ArrowDownToLine className="w-3.5 h-3.5" />
+                  Auto-Deploy
+                </>
+              )}
+            </Button>
+            <Button
+              size="sm"
+              variant={autoDeployPhase === 'retract' ? 'secondary' : 'outline'}
+              className="h-7 px-2.5 text-[11px] font-medium rounded-[6px]"
+              onPress={() =>
+                autoDeployPhase === 'retract'
+                  ? onCancelAutoDeploy()
+                  : onRetractCatheter()
+              }
+            >
+              {autoDeployPhase === 'retract' ? (
+                <>
+                  <Square className="w-3 h-3" />
+                  Stop retract
+                </>
+              ) : (
+                <>
+                  <ArrowUpFromLine className="w-3.5 h-3.5" />
+                  Retract
+                </>
+              )}
+            </Button>
+          </div>
+
+          {/* Esophagus-to-Stomach Insertion Depth */}
           <Slider
             value={Math.round(catheter.pathProgress * 100)}
             minValue={0}
@@ -186,31 +268,11 @@ export const LeftControlRail: React.FC<LeftControlRailProps> = ({
             onChange={(v) => onPathProgressChange(sliderNum(v) / 100)}
           >
             <Label className="text-xs font-medium text-foreground">
-              Cardia–fundus spline
+              Insertion depth
             </Label>
             <Slider.Output className="font-mono text-[11px] tabular-nums text-muted">
-              {() => `${Math.round(catheter.pathProgress * 100)}%`}
-            </Slider.Output>
-            <Slider.Track>
-              <Slider.Fill />
-              <Slider.Thumb />
-            </Slider.Track>
-          </Slider>
-
-          {/* Balloon Inflation */}
-          <Slider
-            value={Math.round(catheter.inflationPct)}
-            minValue={0}
-            maxValue={100}
-            step={1}
-            onChange={(v) => onUpdateCatheter({ inflationPct: sliderNum(v) })}
-          >
-            <Label className="text-xs font-medium text-foreground">
-              Balloon inflation
-            </Label>
-            <Slider.Output className="font-mono text-[11px] tabular-nums text-foreground">
               {() =>
-                `${Math.round(catheter.inflationPct)}% · ${diameterMm}×${lengthMm} mm`
+                `${Math.round(catheter.pathProgress * 100)}% · ${physicsFeedback.insertionDepthMm.toFixed(0)} mm`
               }
             </Slider.Output>
             <Slider.Track>
@@ -218,6 +280,76 @@ export const LeftControlRail: React.FC<LeftControlRailProps> = ({
               <Slider.Thumb />
             </Slider.Track>
           </Slider>
+
+          {/* Proximal Anchoring Balloon (GEJ Seat) */}
+          <div className="space-y-1">
+            <Slider
+              value={Math.round(catheter.anchorInflationPct)}
+              minValue={0}
+              maxValue={100}
+              step={1}
+              onChange={(v) =>
+                onUpdateCatheter({ anchorInflationPct: sliderNum(v) })
+              }
+            >
+              <Label className="text-xs font-medium text-foreground">
+                Anchor balloon (GEJ)
+              </Label>
+              <Slider.Output className="font-mono text-[11px] tabular-nums text-foreground">
+                {() =>
+                  `${Math.round(physicsFeedback.anchorEffectiveInflationPct)}% · ${anchorDiamMm}×${anchorLenMm} mm`
+                }
+              </Slider.Output>
+              <Slider.Track>
+                <Slider.Fill />
+                <Slider.Thumb />
+              </Slider.Track>
+            </Slider>
+            {physicsFeedback.anchorEsophagusCapped && (
+              <p className="text-[10px] text-warning leading-tight">
+                Inflation capped by inner esophageal lumen wall
+              </p>
+            )}
+          </div>
+
+          {/* Distal Oblate Cryo-Balloon */}
+          <div className="space-y-1">
+            <Slider
+              value={Math.round(catheter.inflationPct)}
+              minValue={0}
+              maxValue={100}
+              step={1}
+              onChange={(v) => onUpdateCatheter({ inflationPct: sliderNum(v) })}
+            >
+              <Label className="text-xs font-medium text-foreground">
+                Cryo-balloon (oblate)
+              </Label>
+              <Slider.Output className="font-mono text-[11px] tabular-nums text-foreground">
+                {() =>
+                  `${Math.round(physicsFeedback.cryoEffectiveInflationPct)}% · ${cryoDiamMm}×${cryoLenMm} mm`
+                }
+              </Slider.Output>
+              <Slider.Track>
+                <Slider.Fill />
+                <Slider.Thumb />
+              </Slider.Track>
+            </Slider>
+            {physicsFeedback.cryoEsophagusCapped && (
+              <p className="text-[10px] text-warning leading-tight">
+                Advance past cardia (GEJ) for full 40×24 mm inflation
+              </p>
+            )}
+          </div>
+
+          {/* Unboxed Anchor & 4x4 Alignment Readout */}
+          <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px]">
+            <span className={`truncate ${anchorStatusMeta.cls}`}>
+              {anchorStatusMeta.label}
+            </span>
+            <span className="font-mono tabular-nums text-muted shrink-0">
+              4×4 align {physicsFeedback.ablationLineAlignmentPct}%
+            </span>
+          </div>
 
           {/* Compact Fine X / Y / Z Coordinates Disclosure */}
           <Disclosure
@@ -244,7 +376,7 @@ export const LeftControlRail: React.FC<LeftControlRailProps> = ({
                 {(
                   [
                     { label: 'L / R (X)', idx: 0, min: 45, max: 145 },
-                    { label: 'Sup / Inf (Y)', idx: 1, min: 80, max: 180 },
+                    { label: 'Sup / Inf (Y)', idx: 1, min: 75, max: 205 },
                     { label: 'Ant / Post (Z)', idx: 2, min: 55, max: 135 },
                   ] as const
                 ).map((axis) => (

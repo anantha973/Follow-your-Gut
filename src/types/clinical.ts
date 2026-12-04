@@ -65,14 +65,31 @@ export interface OrganControlState {
   expectedRangeMm: string;
 }
 
+export type AnchorStatus =
+  | 'in_esophagus'
+  | 'free_in_stomach'
+  | 'anchored_at_cardia';
+
 export interface CatheterState {
   positionMm: [number, number, number];
   rotationDeg: [number, number, number];
-  pathProgress: number; // 0..1 along cardia-fundus ablation curve
-  inflationPct: number; // 0..100% (100% = 40 mm x 40 mm balloon)
+  pathProgress: number; // 0..1 continuous esophagus -> GEJ -> cardia -> fundus -> body
+  anchorInflationPct: number; // 0..100% proximal cardia-anchoring balloon (22 x 18 mm)
+  inflationPct: number; // 0..100% distal oblate cryo-balloon (40 x 24 mm)
   freezeTimeSec: number; // 0..360 s
   isFreezing: boolean;
   gizmoMode: GizmoMode;
+}
+
+export interface CatheterPhysicsFeedback {
+  anchorStatus: AnchorStatus;
+  cryoEffectiveInflationPct: number;
+  anchorEffectiveInflationPct: number;
+  cryoEsophagusCapped: boolean;
+  anchorEsophagusCapped: boolean;
+  wallContactMm: number;
+  insertionDepthMm: number;
+  ablationLineAlignmentPct: number;
 }
 
 export interface ProximityReading {
@@ -131,6 +148,7 @@ export interface ProcedureWalkthroughStep {
   cameraPreset: CameraPreset;
   sliceAxis: SliceAxis;
   slicePositionMm: number;
+  showTargetGuide?: boolean;
 }
 
 export interface CustomAssetCalibration {
@@ -171,7 +189,12 @@ export interface CtSliceFrame {
   organContours: CtSliceSegment2D[];
   balloonCenterUV: [number, number];
   balloonRadiusUV: [number, number];
+  balloonAngleRad: number;
   balloonCrossSectionValid: boolean;
+  anchorCenterUV: [number, number];
+  anchorRadiusUV: [number, number];
+  anchorAngleRad: number;
+  anchorCrossSectionValid: boolean;
   isothermsMm: IsothermRadiiMm;
   freezeTimeSec: number;
 }
@@ -193,14 +216,21 @@ export interface TelemetrySnapshot {
   catheter: {
     positionMm: [number, number, number];
     rotationDeg: [number, number, number];
+    insertionDepthMm: number;
+    anchorStatus: AnchorStatus;
+    anchorInflationPct: number;
+    anchorDiameterMm: number;
+    anchorLengthMm: number;
     inflationPct: number;
     balloonDiameterMm: number;
     balloonLengthMm: number;
+    interBalloonGapMm: number;
     freezeTimeSec: number;
   };
   targetMetrics: {
     vagalCoveragePct: number;
     meanBandTempC: number;
+    ablationLineAlignmentPct: number;
     lumenContainment: ContainmentStatus;
     lumenMarginMm: number;
   };
