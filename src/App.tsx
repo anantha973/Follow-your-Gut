@@ -82,6 +82,7 @@ export default function App() {
 
   const [showIsotherms, setShowIsotherms] = useState(true);
   const [showHeatmap, setShowHeatmap] = useState(true);
+  const [showContactRing, setShowContactRing] = useState(true);
   const [showCalipers, setShowCalipers] = useState(true);
   const [showLabels, setShowLabels] = useState(true);
 
@@ -602,6 +603,7 @@ export default function App() {
             slicePositionMm={slicePositionMm}
             showIsotherms={showIsotherms}
             showHeatmap={showHeatmap}
+            showContactRing={showContactRing}
             showCalipers={showCalipers}
             showLabels={showLabels}
             selectedOrganId={selectedOrganId}
@@ -643,6 +645,8 @@ export default function App() {
             <ViewportOverlayBar
               showHeatmap={showHeatmap}
               onToggleHeatmap={() => setShowHeatmap((v) => !v)}
+              showContactRing={showContactRing}
+              onToggleContactRing={() => setShowContactRing((v) => !v)}
               showCalipers={showCalipers}
               onToggleCalipers={() => setShowCalipers((v) => !v)}
               showLabels={showLabels}

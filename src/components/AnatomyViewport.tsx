@@ -63,6 +63,7 @@ interface AnatomyViewportProps {
   slicePositionMm: number;
   showIsotherms: boolean;
   showHeatmap: boolean;
+  showContactRing: boolean;
   showCalipers: boolean;
   showLabels: boolean;
   selectedOrganId: OrganId | null;
@@ -236,6 +237,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
   slicePositionMm,
   showIsotherms,
   showHeatmap,
+  showContactRing,
   showCalipers,
   showLabels,
   selectedOrganId,
@@ -265,6 +267,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     slicePositionMm,
     showIsotherms,
     showHeatmap,
+    showContactRing,
     showCalipers,
     showLabels,
     selectedOrganId,
@@ -287,6 +290,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     slicePositionMm,
     showIsotherms,
     showHeatmap,
+    showContactRing,
     showCalipers,
     showLabels,
     selectedOrganId,
@@ -794,6 +798,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         propsRef.current.showIsotherms && !propsRef.current.showHeatmap,
         c.freezeTimeSec,
       );
+      anatomy.setContactRingVisible(propsRef.current.showContactRing);
 
       // Update shared GPU PBR thermal heatmap uniforms in O(1)
       _balloonRigidMat.compose(_balloonCenter, _balloonQuat, _unitScale);
@@ -819,13 +824,12 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       latestReadings = readings;
 
       // Vagal Target Coverage % across 64 samples along cardia-fundus ablation band
-      const { info: vagalCoverage, sampleTempsC } = computeVagalBandCoverage(
+      const { info: vagalCoverage } = computeVagalBandCoverage(
         balloonPose,
         c.freezeTimeSec,
         c.inflationPct,
         cohort.hiatalShiftMm,
       );
-      anatomy.updateAblationBandColors(sampleTempsC);
 
       // Stomach Lumen Containment check
       const containment = evaluateStomachContainment(
@@ -1829,6 +1833,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     catheter.gizmoMode,
     showIsotherms,
     showHeatmap,
+    showContactRing,
     showCalipers,
     selectedOrganId,
   ]);

@@ -1,9 +1,11 @@
 import React from 'react';
-import { Flame, Layers, Ruler, Tag } from 'lucide-react';
+import { CircleDot, Flame, Layers, Ruler, Tag } from 'lucide-react';
 
 interface ViewportOverlayBarProps {
   showHeatmap: boolean;
   onToggleHeatmap: () => void;
+  showContactRing: boolean;
+  onToggleContactRing: () => void;
   showCalipers: boolean;
   onToggleCalipers: () => void;
   showLabels: boolean;
@@ -15,6 +17,8 @@ interface ViewportOverlayBarProps {
 export const ViewportOverlayBar: React.FC<ViewportOverlayBarProps> = ({
   showHeatmap,
   onToggleHeatmap,
+  showContactRing,
+  onToggleContactRing,
   showCalipers,
   onToggleCalipers,
   showLabels,
@@ -30,6 +34,14 @@ export const ViewportOverlayBar: React.FC<ViewportOverlayBarProps> = ({
       onClick: onToggleHeatmap,
       icon: Flame,
       dotClass: 'bg-danger',
+    },
+    {
+      id: 'contact-ring',
+      label: 'Contact ring',
+      active: showContactRing,
+      onClick: onToggleContactRing,
+      icon: CircleDot,
+      dotClass: 'bg-accent',
     },
     {
       id: 'calipers',

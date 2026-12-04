@@ -35,8 +35,8 @@ export const CARDIA_FUNDUS_SPLINE = new THREE.CatmullRomCurve3([
 ]);
 
 /**
- * Oblique proximal cardia–fundus ablation band curve used for both 3D visual
- * ring rendering and real-time Vagal Target Coverage % telemetry.
+ * Proximal cardia–fundus target curve used for real-time Vagal Target Coverage
+ * telemetry. The visible contact marker traces the stomach wall 30 mm from entry.
  */
 export const ABLATION_BAND_POINTS: THREE.Vector3[] = [
   new THREE.Vector3(79, 148, 108),

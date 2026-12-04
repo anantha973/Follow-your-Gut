@@ -277,9 +277,8 @@ export function computeAllProximityReadings(
 }
 
 /**
- * Evaluates what percentage of the proximal cardia-fundus ablation band reaches
- * therapeutic cryo-ablation temperature (<= -20 °C), plus returns per-sample
- * temperatures so the 3D ablation ring can colorize ablated vs. unablated segments.
+ * Evaluates what percentage of the proximal cardia-fundus target curve reaches
+ * therapeutic cryo-ablation temperature (<= -20 °C).
  */
 export function computeVagalBandCoverage(
   balloon: BalloonEllipsoidPose,
@@ -287,13 +286,12 @@ export function computeVagalBandCoverage(
   inflationPct: number,
   hiatalShiftMm = 0,
   sampleCount = 64,
-): { info: VagalCoverageInfo; sampleTempsC: Float32Array } {
+): { info: VagalCoverageInfo } {
   _invQuat.copy(balloon.quaternion).invert();
   const a = balloon.semiAxes.x;
   const b = balloon.semiAxes.y;
   const c = balloon.semiAxes.z;
 
-  const sampleTempsC = new Float32Array(sampleCount);
   let ablated = 0;
   let sumTemp = 0;
 
@@ -320,7 +318,6 @@ export function computeVagalBandCoverage(
       _closestLocal,
     );
     const tempC = evaluateCryoTempC(dMm, freezeTimeSec, inflationPct);
-    sampleTempsC[i] = tempC;
     sumTemp += tempC;
     if (tempC <= -20) {
       ablated++;
@@ -334,7 +331,6 @@ export function computeVagalBandCoverage(
       totalSamples: sampleCount,
       meanBandTempC: sumTemp / sampleCount,
     },
-    sampleTempsC,
   };
 }
 

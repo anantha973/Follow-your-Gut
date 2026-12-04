@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import type { OrganId } from '../types/clinical';
-import { ABLATION_BAND_CURVE } from '../engine/clinicalPresets';
 import {
   ADRENAL_BIO_SPEC,
   createWetBiologicalMaterial,
@@ -22,7 +21,7 @@ export interface ProceduralAnatomyHandles {
     hiatalShiftMm: number;
     spleenMedialShiftMm: number;
   }) => void;
-  updateAblationBandColors: (sampleTempsC: Float32Array) => void;
+  setContactRingVisible: (visible: boolean) => void;
   dispose: () => void;
 }
 
@@ -186,64 +185,40 @@ export function buildProceduralUpperAbdomen(
   stomachBodyMesh.renderOrder = 3;
   stomachGroup.add(stomachBodyMesh);
 
-  // Per-segment vertex-colored Cardia–Fundus Target Ablation Band (64 tubular segments)
-  const BAND_TUBULAR_SEGS = 96;
-  const BAND_RADIAL_SEGS = 14;
-  const ablationBandGeo = trackGeo(
-    new THREE.TubeGeometry(ABLATION_BAND_CURVE, BAND_TUBULAR_SEGS, 1.45, BAND_RADIAL_SEGS, true),
-  );
-  const bandVertCount = ablationBandGeo.attributes.position.count;
-  const bandColors = new Float32Array(bandVertCount * 3);
-  for (let i = 0; i < bandVertCount; i++) {
-    bandColors[i * 3] = 0.22;
-    bandColors[i * 3 + 1] = 0.74;
-    bandColors[i * 3 + 2] = 0.97;
+  // Trace the stomach's actual surface 30 mm along its centerline from the
+  // cardia entry. This is the wall contour reached by a 30 mm mantle-height
+  // expansion from the imagined entry ring, and stays independent of balloon
+  // pose and inflation.
+  const mantleHeightMm = 30;
+  const ringU = THREE.MathUtils.clamp(mantleHeightMm / stomachSpine.getLength(), 0, 1);
+  const ringRow = Math.round(ringU * ST_TUBULAR);
+  const ringPoints: THREE.Vector3[] = [];
+  const stomachNormals = stomachBodyGeo.getAttribute('normal');
+  for (let j = 0; j < ST_RADIAL; j++) {
+    const vertexIndex = ringRow * radialVerts + j;
+    const point = new THREE.Vector3().fromBufferAttribute(stPos, vertexIndex);
+    const normal = new THREE.Vector3().fromBufferAttribute(stomachNormals, vertexIndex).normalize();
+    ringPoints.push(point.addScaledVector(normal, 1.15));
   }
-  ablationBandGeo.setAttribute('color', new THREE.BufferAttribute(bandColors, 3));
-
-  const ablationBandMat = trackMat(
+  const ringCurve = new THREE.CatmullRomCurve3(ringPoints, true);
+  const contactRingMat = trackMat(
     new THREE.MeshBasicMaterial({
-      vertexColors: true,
+      color: '#38BDF8',
       transparent: true,
       opacity: 0.9,
+      depthWrite: false,
       clippingPlanes,
     }),
   );
-  const ablationBandMesh = new THREE.Mesh(ablationBandGeo, ablationBandMat);
-  ablationBandMesh.renderOrder = 4;
-  stomachGroup.add(ablationBandMesh);
+  const contactRingMesh = new THREE.Mesh(
+    trackGeo(new THREE.TubeGeometry(ringCurve, 128, 1.15, 8, true)),
+    contactRingMat,
+  );
+  contactRingMesh.renderOrder = 4;
+  stomachGroup.add(contactRingMesh);
 
-  const _cAblated = new THREE.Color('#38BDF8');
-  const _cCooling = new THREE.Color('#7DD3FC');
-  const _cUnablated = new THREE.Color('#64748B');
-  const _cTmp = new THREE.Color();
-
-  const updateAblationBandColors = (sampleTempsC: Float32Array) => {
-    const colorAttr = ablationBandGeo.getAttribute('color') as THREE.BufferAttribute;
-    const radialStride = BAND_RADIAL_SEGS + 1;
-    const n = sampleTempsC.length;
-    if (n === 0) return;
-
-    for (let seg = 0; seg <= BAND_TUBULAR_SEGS; seg++) {
-      const sampleIdx = Math.min(n - 1, Math.floor((seg / BAND_TUBULAR_SEGS) * n));
-      const tempC = sampleTempsC[sampleIdx];
-      if (tempC <= -20) {
-        _cTmp.copy(_cAblated);
-      } else if (tempC <= 0) {
-        const f = THREE.MathUtils.clamp((0 - tempC) / 20, 0, 1);
-        _cTmp.copy(_cCooling).lerp(_cAblated, f);
-      } else {
-        const f = THREE.MathUtils.clamp((25 - tempC) / 25, 0, 1);
-        _cTmp.copy(_cUnablated).lerp(_cCooling, f * 0.45);
-      }
-      for (let r = 0; r < radialStride; r++) {
-        const idx = seg * radialStride + r;
-        if (idx < colorAttr.count) {
-          colorAttr.setXYZ(idx, _cTmp.r, _cTmp.g, _cTmp.b);
-        }
-      }
-    }
-    colorAttr.needsUpdate = true;
+  const setContactRingVisible = (visible: boolean) => {
+    contactRingMesh.visible = visible;
   };
 
   // ---------------------------------------------------------------------------
@@ -850,7 +825,7 @@ export function buildProceduralUpperAbdomen(
     organGroups,
     setLiverEnlargement,
     applyCohortModifiers,
-    updateAblationBandColors,
+    setContactRingVisible,
     dispose,
   };
 }
