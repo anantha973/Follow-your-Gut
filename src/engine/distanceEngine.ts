@@ -1,6 +1,14 @@
 import * as THREE from 'three';
-import type { OrganCategory, OrganId, ProximityReading, RiskZone } from '../types/clinical';
+import type {
+  LumenContainmentInfo,
+  OrganCategory,
+  OrganId,
+  ProximityReading,
+  RiskZone,
+  VagalCoverageInfo,
+} from '../types/clinical';
 import { evaluateCryoTempC } from './cryoPhysics';
+import { ABLATION_BAND_CURVE } from './clinicalPresets';
 
 export interface SampledStructureGeometry {
   id: OrganId;
@@ -18,20 +26,19 @@ export interface BalloonEllipsoidPose {
   semiAxes: THREE.Vector3;
 }
 
-// Reusable math temporaries to keep GC at zero during real-time dragging
 const _invQuat = new THREE.Quaternion();
 const _localPt = new THREE.Vector3();
 const _closestLocal = new THREE.Vector3();
 const _bestOrganWorld = new THREE.Vector3();
 const _bestBalloonWorld = new THREE.Vector3();
 const _tmpWorld = new THREE.Vector3();
+const _bandPt = new THREE.Vector3();
 
 /**
  * Exact shortest distance and closest point from point (px, py, pz) to an axis-aligned
  * ellipsoid (x/a)^2 + (y/b)^2 + (z/c)^2 = 1 centered at origin.
- * Returns signed distance in mm (<= 0 when inside or touching surface).
  */
-function closestPointOnEllipsoid(
+export function closestPointOnEllipsoid(
   px: number,
   py: number,
   pz: number,
@@ -52,17 +59,13 @@ function closestPointOnEllipsoid(
   const e1 = Math.max(b, 0.5);
   const e2 = Math.max(c, 0.5);
 
-  // Fast check if point is at or inside ellipsoid
   const normEq = (y0 * y0) / (e0 * e0) + (y1 * y1) / (e1 * e1) + (y2 * y2) / (e2 * e2);
   if (normEq <= 1.0) {
-    // Project radially onto surface for visual anchor, report 0 mm contact
     const invLen = normEq > 1e-8 ? 1 / Math.sqrt(normEq) : 1;
     outClosest.set(sx * y0 * invLen, sy * y1 * invLen, sz * y2 * invLen);
     return 0;
   }
 
-  // Solve g(t) = (e0*y0 / (t + e0^2))^2 + (e1*y1 / (t + e1^2))^2 + (e2*y2 / (t + e2^2))^2 - 1 = 0
-  // for t > 0 via Newton-Raphson (monotone decreasing and convex on t >= 0).
   const e0Sq = e0 * e0;
   const e1Sq = e1 * e1;
   const e2Sq = e2 * e2;
@@ -70,7 +73,6 @@ function closestPointOnEllipsoid(
   const n1 = e1 * y1;
   const n2 = e2 * y2;
 
-  // Safe initial guess guaranteed >= 0
   const maxTerm = Math.max(n0 - e0Sq, n1 - e1Sq, n2 - e2Sq, 0);
   let t = maxTerm;
 
@@ -100,8 +102,7 @@ function closestPointOnEllipsoid(
 }
 
 /**
- * Samples world-space surface vertices from a Three.js Object3D hierarchy (meshes),
- * capping point count cleanly so distance evaluation runs in < 2 ms per frame.
+ * Samples world-space surface vertices from a Three.js Object3D hierarchy.
  */
 export function extractWorldSurfacePoints(
   root: THREE.Object3D,
@@ -159,7 +160,6 @@ export function classifyProximityZone(
     return 'target_missed';
   }
 
-  // Off-target high-risk organs & nerves
   if ((cryoActive && estimatedTempC <= 0) || distanceMm <= 3.0) {
     return 'danger';
   }
@@ -174,6 +174,7 @@ export function computeAllProximityReadings(
   balloon: BalloonEllipsoidPose,
   freezeTimeSec: number,
   inflationPct: number,
+  wallThicknessOffsetMm = 0,
 ): ProximityReading[] {
   _invQuat.copy(balloon.quaternion).invert();
   const a = balloon.semiAxes.x;
@@ -231,7 +232,13 @@ export function computeAllProximityReadings(
       .add(balloon.center);
     _bestOrganWorld.set(bestOx, bestOy, bestOz);
 
-    const distanceMm = Number.isFinite(minDist) ? Math.max(0, minDist) : 999;
+    // Apply patient cohort wall/fat buffer offset strictly to off-target structures
+    const rawDist = Number.isFinite(minDist) ? Math.max(0, minDist) : 999;
+    const distanceMm =
+      s.category === 'target_nerve'
+        ? rawDist
+        : Math.max(0, rawDist + wallThicknessOffsetMm);
+
     const estimatedTempC = evaluateCryoTempC(distanceMm, freezeTimeSec, inflationPct);
     const zone = classifyProximityZone(
       s.category,
@@ -259,7 +266,6 @@ export function computeAllProximityReadings(
     });
   }
 
-  // Sort: target nerves first, then off-target sorted by closest distance
   readings.sort((r1, r2) => {
     const t1 = r1.category === 'target_nerve' ? 0 : 1;
     const t2 = r2.category === 'target_nerve' ? 0 : 1;
@@ -268,4 +274,158 @@ export function computeAllProximityReadings(
   });
 
   return readings;
+}
+
+/**
+ * Evaluates what percentage of the proximal cardia-fundus ablation band reaches
+ * therapeutic cryo-ablation temperature (<= -20 °C), plus returns per-sample
+ * temperatures so the 3D ablation ring can colorize ablated vs. unablated segments.
+ */
+export function computeVagalBandCoverage(
+  balloon: BalloonEllipsoidPose,
+  freezeTimeSec: number,
+  inflationPct: number,
+  hiatalShiftMm = 0,
+  sampleCount = 64,
+): { info: VagalCoverageInfo; sampleTempsC: Float32Array } {
+  _invQuat.copy(balloon.quaternion).invert();
+  const a = balloon.semiAxes.x;
+  const b = balloon.semiAxes.y;
+  const c = balloon.semiAxes.z;
+
+  const sampleTempsC = new Float32Array(sampleCount);
+  let ablated = 0;
+  let sumTemp = 0;
+
+  for (let i = 0; i < sampleCount; i++) {
+    const u = i / sampleCount;
+    ABLATION_BAND_CURVE.getPointAt(u, _bandPt);
+    _bandPt.y += hiatalShiftMm;
+
+    _localPt
+      .set(
+        _bandPt.x - balloon.center.x,
+        _bandPt.y - balloon.center.y,
+        _bandPt.z - balloon.center.z,
+      )
+      .applyQuaternion(_invQuat);
+
+    const dMm = closestPointOnEllipsoid(
+      _localPt.x,
+      _localPt.y,
+      _localPt.z,
+      a,
+      b,
+      c,
+      _closestLocal,
+    );
+    const tempC = evaluateCryoTempC(dMm, freezeTimeSec, inflationPct);
+    sampleTempsC[i] = tempC;
+    sumTemp += tempC;
+    if (tempC <= -20) {
+      ablated++;
+    }
+  }
+
+  return {
+    info: {
+      coveragePct: Math.round((ablated / sampleCount) * 100),
+      ablatedSamples: ablated,
+      totalSamples: sampleCount,
+      meanBandTempC: sumTemp / sampleCount,
+    },
+    sampleTempsC,
+  };
+}
+
+/**
+ * Evaluates whether the balloon cryocatheter is safely contained inside the
+ * stomach lumen envelope (supports both procedural proximal stomach and any
+ * custom imported stomach mesh via world bounding-envelope + radial lumen check).
+ */
+export function evaluateStomachContainment(
+  balloonCenter: THREE.Vector3,
+  stomachRoot: THREE.Object3D | null,
+  hiatalShiftMm = 0,
+  hasCustomStomach = false,
+): LumenContainmentInfo {
+  if (hasCustomStomach && stomachRoot) {
+    stomachRoot.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(stomachRoot);
+    if (!box.isEmpty()) {
+      const center = new THREE.Vector3();
+      const size = new THREE.Vector3();
+      box.getCenter(center);
+      box.getSize(size);
+      const rx = Math.max(size.x * 0.5, 16);
+      const ry = Math.max(size.y * 0.5, 16);
+      const rz = Math.max(size.z * 0.5, 16);
+      const dx = (balloonCenter.x - center.x) / rx;
+      const dy = (balloonCenter.y - center.y) / ry;
+      const dz = (balloonCenter.z - center.z) / rz;
+      const rNorm = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      const avgR = (rx + ry + rz) / 3;
+      const marginMm = (1.0 - rNorm) * avgR;
+
+      if (marginMm < -4) {
+        return {
+          status: 'outside_lumen',
+          marginMm,
+          message: `Balloon displaced ${Math.abs(marginMm).toFixed(1)} mm outside custom stomach lumen.`,
+        };
+      }
+      if (marginMm < 6) {
+        return {
+          status: 'wall_margin',
+          marginMm,
+          message: `Balloon at gastric wall margin (${marginMm.toFixed(1)} mm clearance).`,
+        };
+      }
+      return {
+        status: 'contained',
+        marginMm,
+        message: 'Balloon properly seated inside custom stomach lumen.',
+      };
+    }
+  }
+
+  // Analytical multi-lobe gastric lumen envelope matching the procedural stomach
+  // (Fundus dome + Upper body + Antrum + Cardia entry, shifted by hiatalShiftMm)
+  const lobes = [
+    { cx: 100, cy: 134 + hiatalShiftMm, cz: 94, rx: 31, ry: 27, rz: 26 }, // Gastric fundus
+    { cx: 104, cy: 108 + hiatalShiftMm, cz: 100, rx: 28, ry: 28, rz: 24 }, // Upper body
+    { cx: 74, cy: 76 + hiatalShiftMm, cz: 112, rx: 28, ry: 24, rz: 22 }, // Mid body / antrum
+    { cx: 72, cy: 152 + hiatalShiftMm, cz: 88, rx: 16, ry: 18, rz: 16 }, // Cardia / GEJ
+  ];
+
+  let bestMarginMm = -Infinity;
+  for (const lobe of lobes) {
+    const dx = (balloonCenter.x - lobe.cx) / lobe.rx;
+    const dy = (balloonCenter.y - lobe.cy) / lobe.ry;
+    const dz = (balloonCenter.z - lobe.cz) / lobe.rz;
+    const normDist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    const meanR = (lobe.rx + lobe.ry + lobe.rz) / 3;
+    const margin = (1.0 - normDist) * meanR;
+    if (margin > bestMarginMm) bestMarginMm = margin;
+  }
+
+  if (bestMarginMm < -2.5) {
+    return {
+      status: 'outside_lumen',
+      marginMm: bestMarginMm,
+      message: `Balloon misplaced ${Math.abs(bestMarginMm).toFixed(1)} mm outside gastric lumen — reposition along cardia–fundus spline.`,
+    };
+  }
+  if (bestMarginMm < 5.5) {
+    return {
+      status: 'wall_margin',
+      marginMm: bestMarginMm,
+      message: `Tight gastric wall apposition (${bestMarginMm.toFixed(1)} mm inner margin).`,
+    };
+  }
+  return {
+    status: 'contained',
+    marginMm: bestMarginMm,
+    message: 'Balloon safely contained inside proximal stomach lumen.',
+  };
 }

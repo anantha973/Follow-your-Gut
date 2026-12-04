@@ -1,21 +1,26 @@
 import * as THREE from 'three';
-import type { CatheterState, ClinicalPreset, OrganControlState, OrganId } from '../types/clinical';
+import type {
+  CatheterState,
+  ClinicalPreset,
+  CohortId,
+  CustomAssetCalibration,
+  OrganControlState,
+  OrganId,
+  PatientCohortProfile,
+  ProcedureWalkthroughStep,
+} from '../types/clinical';
 
 /**
  * World coordinate system matches `abdomen_anatomy.glb` (`Object_63 / frame_0`)
  * where 1 Three.js unit = 1 mm, Y-up, +X = anatomical Left, +Z = Anterior.
- *
- * Key UMCG bounding boxes (in raw mm):
- *   Liver (`Lever`):       min [-86.4, 26.2, -12.6], max [158.9, 176.5, 184.6]
- *   Spleen (`Spleen_Milt`): min [147.8, 80.2, 20.9], max [195.8, 156.5, 70.7]
- *   Pancreas (`Pancreas`): min [12.4, 27.8, 44.5],  max [156.1, 118.1, 121.6]
- *   Kidney_L:              min [108.3, 20.8, -25.0], max [178.7, 121.1, 48.7]
- *   Kidney_R:              min [-39.0, 7.4, -23.7],  max [24.7, 107.8, 44.0]
- *   Heart:                 min [2.7, 150.3, 40.9],   max [122.7, 310.5, 169.4]
- *
- * Gastric Fundus & Cardia anchor center: approximately [96, 132, 92] mm.
  */
 export const UPPER_ABDOMEN_FOCUS = new THREE.Vector3(96, 128, 90);
+
+export const DEFAULT_CALIBRATION: CustomAssetCalibration = {
+  offsetMm: [0, 0, 0],
+  scale: 1,
+  rotationDeg: [0, 0, 0],
+};
 
 /**
  * Guided endoscopic trajectory through distal esophagus -> cardia -> proximal fundus
@@ -28,6 +33,22 @@ export const CARDIA_FUNDUS_SPLINE = new THREE.CatmullRomCurve3([
   new THREE.Vector3(114, 124, 92), // Lateral fundus / greater curvature side
   new THREE.Vector3(106, 104, 102), // Upper gastric body
 ]);
+
+/**
+ * Oblique proximal cardia–fundus ablation band curve used for both 3D visual
+ * ring rendering and real-time Vagal Target Coverage % telemetry.
+ */
+export const ABLATION_BAND_POINTS: THREE.Vector3[] = [
+  new THREE.Vector3(79, 148, 108),
+  new THREE.Vector3(96, 144, 114),
+  new THREE.Vector3(113, 134, 110),
+  new THREE.Vector3(119, 123, 95),
+  new THREE.Vector3(111, 122, 79),
+  new THREE.Vector3(93, 132, 75),
+  new THREE.Vector3(77, 143, 83),
+];
+
+export const ABLATION_BAND_CURVE = new THREE.CatmullRomCurve3(ABLATION_BAND_POINTS, true);
 
 export function sampleCatheterPoseOnPath(pathProgress: number): {
   positionMm: [number, number, number];
@@ -63,12 +84,182 @@ export const INITIAL_CATHETER_STATE: CatheterState = (() => {
     positionMm: optimal.positionMm,
     rotationDeg: optimal.rotationDeg,
     pathProgress: 0.5,
-    inflationPct: 100, // 40 mm x 40 mm full therapeutic deployment
-    freezeTimeSec: 180, // Primary empirical milestone from Sedivention PDF
+    inflationPct: 100,
+    freezeTimeSec: 180,
     isFreezing: false,
     gizmoMode: 'off',
   };
 })();
+
+export const PATIENT_COHORTS: Record<CohortId, PatientCohortProfile> = {
+  standard: {
+    id: 'standard',
+    name: 'Case 01 — Standard Anatomy',
+    shortLabel: 'Standard',
+    bmiLabel: 'BMI 36 · Normal Lobe',
+    clinicalSummary:
+      'Typical obese upper abdominal geometry: left liver lobe > 50 mm from fundus, balanced perigastric fat buffer, vagal trunks at 2–4 mm.',
+    liverEnlargement: 0,
+    hiatalShiftMm: 0,
+    spleenMedialShiftMm: 0,
+    wallThicknessOffsetMm: 0,
+  },
+  hepatomegaly: {
+    id: 'hepatomegaly',
+    name: 'Case 02 — Enlarged Left Liver Lobe',
+    shortLabel: 'Enlarged Liver',
+    bmiLabel: 'BMI 41 · MASLD Hepatomegaly',
+    clinicalSummary:
+      'Hypertrophic left hepatic lobe sweeps anteriorly across cardia and gastric fundus, reducing hepatic clearance from > 50 mm into ≤ 25 mm risk range.',
+    liverEnlargement: 1.0,
+    hiatalShiftMm: 0,
+    spleenMedialShiftMm: 0,
+    wallThicknessOffsetMm: 0,
+  },
+  hiatal_hernia: {
+    id: 'hiatal_hernia',
+    name: 'Case 03 — Sliding Hiatal Hernia',
+    shortLabel: 'Hiatal Hernia',
+    bmiLabel: 'BMI 39 · +16 mm Cranial Shift',
+    clinicalSummary:
+      'Proximal stomach and GEJ migrate superiorly toward the diaphragmatic hiatus, compressing clearance to the left hemidiaphragm and left phrenic nerve.',
+    liverEnlargement: 0.2,
+    hiatalShiftMm: 16,
+    spleenMedialShiftMm: 0,
+    wallThicknessOffsetMm: 0,
+  },
+  thin_wall: {
+    id: 'thin_wall',
+    name: 'Case 04 — Thin Gastric Wall',
+    shortLabel: 'Thin Wall',
+    bmiLabel: 'BMI 31 · Reduced Fat Buffer',
+    clinicalSummary:
+      'Minimal perigastric adipose layer (-3.5 mm effective thermal buffer) accelerates cooling propagation toward diaphragm, pancreas tail, and spleen.',
+    liverEnlargement: 0.15,
+    hiatalShiftMm: 2,
+    spleenMedialShiftMm: 4,
+    wallThicknessOffsetMm: -3.5,
+  },
+  displaced_spleen: {
+    id: 'displaced_spleen',
+    name: 'Case 05 — Anteriorly Displaced Spleen',
+    shortLabel: 'Displaced Spleen',
+    bmiLabel: 'BMI 37 · Splenic Proximity',
+    clinicalSummary:
+      'Enlarged / medially positioned spleen abuts the lateral gastric fundus across a short gastrosplenic ligament, creating collateral risk on lateral placement.',
+    liverEnlargement: 0,
+    hiatalShiftMm: 0,
+    spleenMedialShiftMm: 24,
+    wallThicknessOffsetMm: 0,
+  },
+};
+
+export const COHORT_LIST: PatientCohortProfile[] = [
+  PATIENT_COHORTS.standard,
+  PATIENT_COHORTS.hepatomegaly,
+  PATIENT_COHORTS.hiatal_hernia,
+  PATIENT_COHORTS.thin_wall,
+  PATIENT_COHORTS.displaced_spleen,
+];
+
+export const PROCEDURE_WALKTHROUGH_STEPS: ProcedureWalkthroughStep[] = [
+  {
+    index: 0,
+    shortTitle: '1. Insert',
+    title: 'Step 1 · Endoscopic Insertion (GEJ Entry)',
+    narration:
+      'Advance deflated Blizzard cryocatheter through the abdominal esophagus to the gastroesophageal junction (0 s, 10% profile).',
+    catheter: {
+      ...sampleCatheterPoseOnPath(0.06),
+      pathProgress: 0.06,
+      inflationPct: 10,
+      freezeTimeSec: 0,
+      isFreezing: false,
+      gizmoMode: 'off',
+    },
+    cohortId: 'standard',
+    cameraPreset: 'surgical',
+    sliceAxis: 'none',
+    slicePositionMm: 140,
+  },
+  {
+    index: 1,
+    shortTitle: '2. Seat Line',
+    title: 'Step 2 · Seat Along Cardia–Fundus Target Line',
+    narration:
+      'Position catheter centrally inside the proximal stomach along the oblique vagal ablation line; verify lumen containment.',
+    catheter: {
+      ...sampleCatheterPoseOnPath(0.5),
+      pathProgress: 0.5,
+      inflationPct: 22,
+      freezeTimeSec: 0,
+      isFreezing: false,
+      gizmoMode: 'off',
+    },
+    cohortId: 'standard',
+    cameraPreset: 'endoluminal',
+    sliceAxis: 'none',
+    slicePositionMm: 140,
+  },
+  {
+    index: 2,
+    shortTitle: '3. Inflate 4×4',
+    title: 'Step 3 · Inflate 4 cm × 4 cm Balloon',
+    narration:
+      'Deploy full 40 × 40 mm balloon apposition against proximal gastric wall, bringing anterior and posterior vagal trunks within 2–4 mm.',
+    catheter: {
+      ...sampleCatheterPoseOnPath(0.5),
+      pathProgress: 0.5,
+      inflationPct: 100,
+      freezeTimeSec: 0,
+      isFreezing: false,
+      gizmoMode: 'off',
+    },
+    cohortId: 'standard',
+    cameraPreset: 'surgical',
+    sliceAxis: 'none',
+    slicePositionMm: 140,
+  },
+  {
+    index: 3,
+    shortTitle: '4. 180s Freeze',
+    title: 'Step 4 · 180 s Therapeutic Cryo-Ablation',
+    narration:
+      'At 180 s (2 mm = -41.4 °C, 4 mm = -33.0 °C, 6 mm = +8.0 °C), vagal trunks reach lethal ablation while sharp drop-off spares adjacent organs.',
+    catheter: {
+      ...sampleCatheterPoseOnPath(0.5),
+      pathProgress: 0.5,
+      inflationPct: 100,
+      freezeTimeSec: 180,
+      isFreezing: false,
+      gizmoMode: 'off',
+    },
+    cohortId: 'standard',
+    cameraPreset: 'surgical',
+    sliceAxis: 'none',
+    slicePositionMm: 140,
+  },
+  {
+    index: 4,
+    shortTitle: '5. 360s Stress',
+    title: 'Step 5 · 360 s & Enlarged Liver CT Stress Test',
+    narration:
+      'Extend freeze to 360 s (6 mm = -6.8 °C) with enlarged left liver lobe in Axial CT view to inspect localized surface thermal footprint.',
+    catheter: {
+      positionMm: [86, 138, 105],
+      rotationDeg: [6, -8, 40],
+      pathProgress: 0.44,
+      inflationPct: 100,
+      freezeTimeSec: 360,
+      isFreezing: false,
+      gizmoMode: 'off',
+    },
+    cohortId: 'hepatomegaly',
+    cameraPreset: 'axial',
+    sliceAxis: 'axial',
+    slicePositionMm: 142,
+  },
+];
 
 export const INITIAL_ORGAN_CONTROLS: Record<OrganId, OrganControlState> = {
   vagus_anterior: {
@@ -182,7 +373,7 @@ export const INITIAL_ORGAN_CONTROLS: Record<OrganId, OrganControlState> = {
     category: 'risk_organ',
     tracked: true,
     visible: true,
-    opacity: 0.72,
+    opacity: 0.78,
     colorHex: '#8C3330',
     source: 'procedural',
     clinicalNote: 'Normally > 50 mm from fundus, but enters ≤ 50 mm risk envelope when enlarged.',
@@ -208,7 +399,7 @@ export const INITIAL_ORGAN_CONTROLS: Record<OrganId, OrganControlState> = {
     category: 'reference',
     tracked: false,
     visible: true,
-    opacity: 0.36,
+    opacity: 0.34,
     colorHex: '#D88C84',
     source: 'procedural',
     clinicalNote: 'Translucent anatomical envelope revealing internal 4 cm × 4 cm balloon placement.',
@@ -281,6 +472,7 @@ export const CLINICAL_PRESETS: ClinicalPreset[] = [
       isFreezing: false,
     },
     liverEnlargement: 0,
+    cohortId: 'standard',
     cameraPreset: 'surgical',
   },
   {
@@ -295,6 +487,7 @@ export const CLINICAL_PRESETS: ClinicalPreset[] = [
       isFreezing: false,
     },
     liverEnlargement: 0,
+    cohortId: 'standard',
     cameraPreset: 'surgical',
   },
   {
@@ -310,6 +503,7 @@ export const CLINICAL_PRESETS: ClinicalPreset[] = [
       isFreezing: false,
     },
     liverEnlargement: 0,
+    cohortId: 'hiatal_hernia',
     cameraPreset: 'coronal',
   },
   {
@@ -325,6 +519,7 @@ export const CLINICAL_PRESETS: ClinicalPreset[] = [
       isFreezing: false,
     },
     liverEnlargement: 1.0,
+    cohortId: 'hepatomegaly',
     cameraPreset: 'axial',
   },
 ];

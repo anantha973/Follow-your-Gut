@@ -4,33 +4,45 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type {
+  AnatomyModelEntry,
   CameraPreset,
   CatheterState,
+  CtSliceFrame,
+  CustomAssetCalibration,
   LoadedAssetInfo,
+  LumenContainmentInfo,
   OrganControlState,
   OrganId,
+  PatientCohortProfile,
   ProximityReading,
   SliceAxis,
+  VagalCoverageInfo,
 } from '../types/clinical';
 import { computeIsothermRadiiMm } from '../engine/cryoPhysics';
 import {
   computeAllProximityReadings,
+  computeVagalBandCoverage,
+  evaluateStomachContainment,
   extractWorldSurfacePoints,
   type SampledStructureGeometry,
 } from '../engine/distanceEngine';
+import { computeCtSliceFrame, type SliceableOrganEntry } from '../engine/ctSliceEngine';
 import { createProceduralMaterialFactory } from '../scene/proceduralMaterials';
 import { buildProceduralUpperAbdomen, type ProceduralAnatomyHandles } from '../scene/anatomyBuilder';
 import { buildBlizzardCryocatheter, type CryoCatheterHandles } from '../scene/catheterBuilder';
+import { createThermalHeatmapUniforms } from '../scene/thermalHeatmapShader';
 import {
+  fetchDefaultAbdomenGlb,
   loadAndNormalizeAbdomenGlb,
-  loadCustomAssetGlb,
+  loadCustomAssetCad,
   type NormalizedGlbAbdomenResult,
 } from '../scene/glbNormalizer';
 
 export interface ViewportAssetLoaderRef {
-  loadAbdomenGlb: (file: File) => Promise<void>;
-  loadStomachGlb: (file: File) => Promise<void>;
-  loadCatheterGlb: (file: File) => Promise<void>;
+  loadAbdomenAsset: (file: File) => Promise<void>;
+  loadStomachAsset: (file: File) => Promise<void>;
+  loadCatheterAsset: (file: File) => Promise<void>;
+  selectAnatomyModel: (modelId: string) => void;
   resetToProcedural: () => void;
 }
 
@@ -38,17 +50,26 @@ interface AnatomyViewportProps {
   catheter: CatheterState;
   onCatheterTransform: (posMm: [number, number, number], rotDeg: [number, number, number]) => void;
   organControls: Record<OrganId, OrganControlState>;
+  cohort: PatientCohortProfile;
   liverEnlargement: number;
   cameraPreset: CameraPreset;
   cameraTriggerId: number;
   sliceAxis: SliceAxis;
   slicePositionMm: number;
   showIsotherms: boolean;
+  showHeatmap: boolean;
   showCalipers: boolean;
   showLabels: boolean;
   selectedOrganId: OrganId | null;
+  stomachCalibration: CustomAssetCalibration;
+  catheterCalibration: CustomAssetCalibration;
   onSelectOrgan: (id: OrganId | null) => void;
-  onReadingsUpdate: (readings: ProximityReading[]) => void;
+  onReadingsUpdate: (
+    readings: ProximityReading[],
+    vagalCoverage: VagalCoverageInfo,
+    containment: LumenContainmentInfo,
+  ) => void;
+  onCtSliceUpdate: (frame: CtSliceFrame | null) => void;
   onAssetsChange: (info: LoadedAssetInfo) => void;
   onAssetError: (msg: string | null) => void;
   loaderRef: React.MutableRefObject<ViewportAssetLoaderRef | null>;
@@ -85,6 +106,24 @@ const ZONE_HEX: Record<string, number> = {
   safe: 0x10b981,
 };
 
+const ORGAN_CT_HOUNSFIELD: Record<OrganId, number> = {
+  liver: 175,
+  spleen: 162,
+  kidney_l: 158,
+  kidney_r: 156,
+  pancreas: 138,
+  diaphragm: 145,
+  stomach: 92,
+  esophagus: 118,
+  vessels: 225,
+  gallbladder: 86,
+  heart: 168,
+  vagus_anterior: 240,
+  vagus_posterior: 235,
+  phrenic_l: 220,
+  celiac_plexus: 215,
+};
+
 function detectSoftwareWebGL(): boolean {
   try {
     const canvas = document.createElement('canvas');
@@ -100,21 +139,105 @@ function detectSoftwareWebGL(): boolean {
   }
 }
 
+/**
+ * Renders crisp solid cross-section organ caps onto a transparent 3D plane canvas
+ * so sliced CT meshes never read as empty hollow shells—even on open clinical meshes.
+ */
+function paint3DSliceCapCanvas(
+  canvas: HTMLCanvasElement,
+  frame: CtSliceFrame,
+): void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  if (frame.axis === 'none') return;
+
+  // Match PlaneGeometry(310, 250) centered at sliceVisualGroup origin
+  const centerU = frame.axis === 'sagittal' ? 82 : 72;
+  const centerV = frame.axis === 'axial' ? 82 : 122;
+  const spanU = 310;
+  const spanV = 250;
+
+  const toX = (u: number) => ((u - (centerU - spanU / 2)) / spanU) * w;
+  const toY = (v: number) =>
+    frame.axis === 'axial'
+      ? ((v - (centerV - spanV / 2)) / spanV) * h
+      : (1 - (v - (centerV - spanV / 2)) / spanV) * h;
+
+  for (const contour of frame.organContours) {
+    if (contour.organId === 'stomach') {
+      // Hollow lumen ring for stomach so internal balloon stays clearly visible
+      ctx.strokeStyle = 'rgba(216, 140, 132, 0.72)';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      for (let i = 0; i < contour.segments.length; i += 4) {
+        ctx.moveTo(toX(contour.segments[i]), toY(contour.segments[i + 1]));
+        ctx.lineTo(toX(contour.segments[i + 2]), toY(contour.segments[i + 3]));
+      }
+      ctx.stroke();
+      continue;
+    }
+
+    // Approximate solid parenchyma interior cap by centroid-fanning cut segments
+    let sumX = 0;
+    let sumY = 0;
+    let ptCount = 0;
+    for (let i = 0; i < contour.segments.length; i += 4) {
+      sumX += toX(contour.segments[i]) + toX(contour.segments[i + 2]);
+      sumY += toY(contour.segments[i + 1]) + toY(contour.segments[i + 3]);
+      ptCount += 2;
+    }
+    if (ptCount >= 6) {
+      const cx = sumX / ptCount;
+      const cy = sumY / ptCount;
+      ctx.fillStyle = contour.colorHex;
+      ctx.globalAlpha = 0.28;
+      ctx.beginPath();
+      for (let i = 0; i < contour.segments.length; i += 4) {
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(toX(contour.segments[i]), toY(contour.segments[i + 1]));
+        ctx.lineTo(toX(contour.segments[i + 2]), toY(contour.segments[i + 3]));
+        ctx.closePath();
+      }
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    // Crisp bright cross-section outline
+    ctx.strokeStyle = contour.colorHex;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    for (let i = 0; i < contour.segments.length; i += 4) {
+      ctx.moveTo(toX(contour.segments[i]), toY(contour.segments[i + 1]));
+      ctx.lineTo(toX(contour.segments[i + 2]), toY(contour.segments[i + 3]));
+    }
+    ctx.stroke();
+  }
+}
+
 export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
   catheter,
   onCatheterTransform,
   organControls,
+  cohort,
   liverEnlargement,
   cameraPreset,
   cameraTriggerId,
   sliceAxis,
   slicePositionMm,
   showIsotherms,
+  showHeatmap,
   showCalipers,
   showLabels,
   selectedOrganId,
+  stomachCalibration,
+  catheterCalibration,
   onSelectOrgan,
   onReadingsUpdate,
+  onCtSliceUpdate,
   onAssetsChange,
   onAssetError,
   loaderRef,
@@ -125,20 +248,24 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
   const [isDragOver, setIsDragOver] = useState(false);
   const [hoveredLabel, setHoveredLabel] = useState<string | null>(null);
 
-  // Store latest props & callbacks in refs so WebGL scene never unmounts on UI updates
   const propsRef = useRef({
     catheter,
     onCatheterTransform,
     organControls,
+    cohort,
     liverEnlargement,
     sliceAxis,
     slicePositionMm,
     showIsotherms,
+    showHeatmap,
     showCalipers,
     showLabels,
     selectedOrganId,
+    stomachCalibration,
+    catheterCalibration,
     onSelectOrgan,
     onReadingsUpdate,
+    onCtSliceUpdate,
     onAssetsChange,
     onAssetError,
   });
@@ -146,26 +273,31 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     catheter,
     onCatheterTransform,
     organControls,
+    cohort,
     liverEnlargement,
     sliceAxis,
     slicePositionMm,
     showIsotherms,
+    showHeatmap,
     showCalipers,
     showLabels,
     selectedOrganId,
+    stomachCalibration,
+    catheterCalibration,
     onSelectOrgan,
     onReadingsUpdate,
+    onCtSliceUpdate,
     onAssetsChange,
     onAssetError,
   };
 
-  // Internal scene controller ref for imperative sync effects
   const controllerRef = useRef<{
     requestRender: () => void;
     syncCatheter: (c: CatheterState) => void;
     syncOrgans: (controls: Record<OrganId, OrganControlState>) => void;
-    syncLiver: (factor: number) => void;
+    syncAnatomyModifiers: () => void;
     syncSlice: (axis: SliceAxis, posMm: number) => void;
+    syncCalibrations: () => void;
     triggerCameraPreset: (preset: CameraPreset) => void;
     recomputeDistances: () => void;
   } | null>(null);
@@ -178,9 +310,10 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
 
-    // 1. Renderer & Color Pipeline
+    // 1. Renderer & Stencil-Enabled Color Pipeline
     const renderer = new THREE.WebGLRenderer({
       antialias: !isSoftwareGl,
+      stencil: true,
       powerPreference: 'high-performance',
     });
     renderer.setSize(width, height);
@@ -193,7 +326,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
 
-    // 2. Scene, Horizon Fog & Studio RoomEnvironment PBR
+    // 2. Scene, Fog & Studio RoomEnvironment PBR
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#070B12');
     scene.fog = new THREE.FogExp2('#070B12', 0.00085);
@@ -218,7 +351,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     controls.rotateSpeed = 0.78;
     controls.update();
 
-    // 4. Balanced 3-Point Surgical Studio Lighting (Warm Key + Cool Fill + Cryo Rim)
+    // 4. 3-Point Surgical Studio Lighting
     const hemiLight = new THREE.HemisphereLight('#B8D4F5', '#1B2536', 0.85);
     scene.add(hemiLight);
 
@@ -246,7 +379,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     underFill.position.set(80, -120, 120);
     scene.add(underFill);
 
-    // Subtle spatial calibration floor grid (at Y = 2 mm, below abdomen)
+    // Subtle spatial calibration floor grid
     const gridHelper = new THREE.GridHelper(360, 18, 0x1e293b, 0x111827);
     gridHelper.position.set(70, 2, 75);
     const gridMats = Array.isArray(gridHelper.material)
@@ -261,32 +394,45 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     });
     scene.add(gridHelper);
 
-    // 5. Hardware CT Clipping Plane + Visual Slice Reticle Frame
+    // 5. Hardware CT Clipping Plane + Solid 3D Slice Cap Canvas Plane
     const activeClippingPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 9999);
     const clippingPlanes = [activeClippingPlane];
+    const heatmapUniforms = createThermalHeatmapUniforms();
+
+    const sliceCapCanvas = document.createElement('canvas');
+    sliceCapCanvas.width = 512;
+    sliceCapCanvas.height = 512;
+    const sliceCapTexture = new THREE.CanvasTexture(sliceCapCanvas);
+    sliceCapTexture.colorSpace = THREE.SRGBColorSpace;
 
     const sliceFrameGeo = new THREE.EdgesGeometry(new THREE.PlaneGeometry(310, 250));
     const sliceFrameMat = new THREE.LineBasicMaterial({
       color: '#38BDF8',
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.78,
     });
     const sliceFrame = new THREE.LineSegments(sliceFrameGeo, sliceFrameMat);
+
     const sliceFillGeo = new THREE.PlaneGeometry(310, 250);
     const sliceFillMat = new THREE.MeshBasicMaterial({
-      color: '#0EA5E9',
+      map: sliceCapTexture,
       transparent: true,
-      opacity: 0.05,
+      opacity: 0.92,
       side: THREE.DoubleSide,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     });
     const sliceFill = new THREE.Mesh(sliceFillGeo, sliceFillMat);
+    sliceFill.renderOrder = 11;
+
     const sliceVisualGroup = new THREE.Group();
     sliceVisualGroup.add(sliceFrame, sliceFill);
     sliceVisualGroup.visible = false;
     scene.add(sliceVisualGroup);
 
-    // 6. Build Procedural Upper Abdominal Anatomy + Blizzard Cryocatheter
+    // 6. Procedural Upper Abdomen + Blizzard Cryocatheter
     const matFactory = createProceduralMaterialFactory(
       renderer.capabilities.getMaxAnisotropy(),
       clippingPlanes,
@@ -294,6 +440,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     const anatomy: ProceduralAnatomyHandles = buildProceduralUpperAbdomen(
       matFactory,
       clippingPlanes,
+      heatmapUniforms,
     );
     scene.add(anatomy.root);
 
@@ -304,15 +451,49 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     scene.add(catheterHandles.root);
     scene.add(catheterHandles.shaftMesh);
 
-    // Loaded custom GLB references
-    let loadedUmcgAbdomen: NormalizedGlbAbdomenResult | null = null;
-    let customStomachObj: { group: THREE.Group; dispose: () => void } | null = null;
-    let customCatheterObj: { group: THREE.Group; dispose: () => void } | null = null;
-    const assetInfo: LoadedAssetInfo = {
-      abdomenGlbName: null,
-      stomachGlbName: null,
-      catheterGlbName: null,
-      mappedNodes: [],
+    // Multi-Model Registry (Procedural + Auto-Fetched UMCG GLB + User Dropped Models)
+    const loadedAbdomenModels = new Map<string, NormalizedGlbAbdomenResult>();
+    const modelEntries: AnatomyModelEntry[] = [
+      {
+        id: 'procedural',
+        label: 'Procedural Millimeter Baseline',
+        kind: 'procedural',
+        fileName: null,
+        mappedNodeCount: 15,
+      },
+    ];
+    let activeModelId = 'procedural';
+    let autoFetchState: LoadedAssetInfo['autoFetchState'] = 'loading';
+    let customModelSeq = 1;
+
+    let customStomachObj: {
+      group: THREE.Group;
+      innerModel: THREE.Group;
+      dispose: () => void;
+    } | null = null;
+    let customCatheterObj: {
+      group: THREE.Group;
+      innerModel: THREE.Group;
+      dispose: () => void;
+    } | null = null;
+    let stomachAssetName: string | null = null;
+    let catheterAssetName: string | null = null;
+
+    const getActiveLoadedAbdomen = (): NormalizedGlbAbdomenResult | null => {
+      if (activeModelId === 'procedural') return null;
+      return loadedAbdomenModels.get(activeModelId) ?? null;
+    };
+
+    const emitAssetInfo = () => {
+      const activeLoaded = getActiveLoadedAbdomen();
+      propsRef.current.onAssetsChange({
+        models: [...modelEntries],
+        activeModelId,
+        autoFetchState,
+        stomachAssetName,
+        catheterAssetName,
+        mappedNodes: activeLoaded ? [...activeLoaded.mappedNodeNames] : [],
+      });
     };
 
     // 7. 3D Caliper Lines & Surface Anchor Markers
@@ -370,7 +551,6 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
 
     transformControls.addEventListener('objectChange', () => {
       if (!isGizmoDragging) return;
-      // Clamp catheter inside realistic upper abdominal surgical volume
       catheterHandles.root.position.x = THREE.MathUtils.clamp(
         catheterHandles.root.position.x,
         15,
@@ -379,7 +559,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       catheterHandles.root.position.y = THREE.MathUtils.clamp(
         catheterHandles.root.position.y,
         55,
-        175,
+        178,
       );
       catheterHandles.root.position.z = THREE.MathUtils.clamp(
         catheterHandles.root.position.z,
@@ -402,25 +582,24 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       requestRender();
     });
 
-    // 9. Sampled Surface Vertex Cache for Real-Time Surface-to-Surface Distance Math
+    // 9. Sampled Surface Vertex Cache + CT Slice Emitter
     let sampledStructures: SampledStructureGeometry[] = [];
     let latestReadings: ProximityReading[] = [];
 
     const rebuildSampledGeometries = () => {
       const next: SampledStructureGeometry[] = [];
       const ctrls = propsRef.current.organControls;
+      const activeLoaded = getActiveLoadedAbdomen();
 
       (Object.keys(ctrls) as OrganId[]).forEach((id) => {
         const meta = ctrls[id];
         if (!meta.tracked) return;
 
-        // If a UMCG GLB mapped this organ, sample the real GLB mesh vertices!
-        const glbNodes = loadedUmcgAbdomen?.mappedOrgans[id];
-        if (glbNodes && glbNodes.length > 0) {
-          const tempGroup = new THREE.Group();
+        const glbNodes = activeLoaded?.mappedOrgans[id];
+        if (glbNodes && glbNodes.length > 0 && id !== 'stomach') {
           const allPts: number[] = [];
           for (const node of glbNodes) {
-            const pts = extractWorldSurfacePoints(node, 650);
+            const pts = extractWorldSurfacePoints(node, 700);
             for (let i = 0; i < pts.length; i++) allPts.push(pts[i]);
           }
           if (allPts.length >= 3) {
@@ -431,12 +610,10 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
               clinicalNote: meta.clinicalNote,
               worldPoints: new Float32Array(allPts),
             });
-            tempGroup.clear();
             return;
           }
         }
 
-        // Otherwise sample our mm-calibrated procedural organ/nerve meshes
         const procGroup = anatomy.organGroups[id];
         if (procGroup) {
           const pts = extractWorldSurfacePoints(procGroup, 850);
@@ -459,6 +636,8 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     const _markerColor = new THREE.Color();
     const _balloonCenter = new THREE.Vector3();
     const _balloonQuat = new THREE.Quaternion();
+    const _balloonRigidMat = new THREE.Matrix4();
+    const _unitScale = new THREE.Vector3(1, 1, 1);
 
     const updateCaliperGeometry = (readings: ProximityReading[]) => {
       const show = propsRef.current.showCalipers;
@@ -466,7 +645,6 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       if (!show) return;
 
       const selected = propsRef.current.selectedOrganId;
-      // Show calipers for target nerves, any caution/danger structure, the selected organ, and top 4 closest organs
       const visibleReadings = readings
         .filter(
           (r, idx) =>
@@ -529,14 +707,87 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       if (markerInstanced.instanceColor) markerInstanced.instanceColor.needsUpdate = true;
     };
 
+    const emitCtSliceFrame = () => {
+      const axis = propsRef.current.sliceAxis;
+      const posMm = propsRef.current.slicePositionMm;
+      if (axis === 'none') {
+        propsRef.current.onCtSliceUpdate(null);
+        return;
+      }
+
+      const ctrls = propsRef.current.organControls;
+      const activeLoaded = getActiveLoadedAbdomen();
+      const sliceableOrgans: SliceableOrganEntry[] = [];
+
+      const sliceOrder: OrganId[] = [
+        'liver',
+        'spleen',
+        'pancreas',
+        'kidney_l',
+        'diaphragm',
+        'stomach',
+        'esophagus',
+        'vessels',
+        'vagus_anterior',
+        'vagus_posterior',
+        'phrenic_l',
+      ];
+
+      for (const id of sliceOrder) {
+        const cfg = ctrls[id];
+        if (!cfg || !cfg.visible) continue;
+        const objects: THREE.Object3D[] = [];
+
+        if (id === 'stomach' && customStomachObj) {
+          objects.push(customStomachObj.group);
+        } else if (activeLoaded?.mappedOrgans[id]?.length && id !== 'stomach') {
+          objects.push(...activeLoaded.mappedOrgans[id]!);
+        } else if (anatomy.organGroups[id]) {
+          objects.push(anatomy.organGroups[id]);
+        }
+
+        if (objects.length > 0) {
+          sliceableOrgans.push({
+            id,
+            label: cfg.shortLabel,
+            colorHex: cfg.colorHex,
+            ctIntensity: ORGAN_CT_HOUNSFIELD[id] ?? 130,
+            objects,
+          });
+        }
+      }
+
+      catheterHandles.root.updateMatrixWorld(true);
+      catheterHandles.root.getWorldPosition(_balloonCenter);
+      const c = propsRef.current.catheter;
+      const semiAxes = catheterHandles.getBalloonSemiAxesMm(c.inflationPct);
+      const isotherms = computeIsothermRadiiMm(c.freezeTimeSec, c.inflationPct);
+
+      const frame = computeCtSliceFrame({
+        axis,
+        positionMm: posMm,
+        organs: sliceableOrgans,
+        balloonCenter: _balloonCenter,
+        balloonSemiAxes: semiAxes,
+        isotherms,
+        freezeTimeSec: c.freezeTimeSec,
+      });
+
+      paint3DSliceCapCanvas(sliceCapCanvas, frame);
+      sliceCapTexture.needsUpdate = true;
+      propsRef.current.onCtSliceUpdate(frame);
+    };
+
     const recomputeDistances = () => {
       const c = propsRef.current.catheter;
+      const cohort = propsRef.current.cohort;
+
       catheterHandles.root.updateMatrixWorld(true);
       catheterHandles.root.getWorldPosition(_balloonCenter);
       catheterHandles.root.getWorldQuaternion(_balloonQuat);
       const semiAxes = catheterHandles.getBalloonSemiAxesMm(c.inflationPct);
-
       const isotherms = computeIsothermRadiiMm(c.freezeTimeSec, c.inflationPct);
+
       catheterHandles.updateState(
         c.inflationPct,
         isotherms,
@@ -544,28 +795,60 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         c.freezeTimeSec,
       );
 
+      // Update shared GPU PBR thermal heatmap uniforms in O(1)
+      _balloonRigidMat.compose(_balloonCenter, _balloonQuat, _unitScale);
+      heatmapUniforms.uBalloonInvMat4.value.copy(_balloonRigidMat).invert();
+      heatmapUniforms.uBalloonSemiAxes.value.copy(semiAxes);
+      heatmapUniforms.uIsoRadii.value.set(
+        isotherms.rNeg40C,
+        isotherms.rNeg20C,
+        isotherms.r0C,
+      );
+      heatmapUniforms.uCryoActive.value =
+        c.inflationPct >= 15 ? THREE.MathUtils.clamp(c.freezeTimeSec / 35, 0, 1) : 0;
+      heatmapUniforms.uWallBufferMm.value = cohort.wallThicknessOffsetMm;
+      heatmapUniforms.uHeatmapEnabled.value = propsRef.current.showHeatmap ? 1 : 0;
+
+      const balloonPose = {
+        center: _balloonCenter,
+        quaternion: _balloonQuat,
+        semiAxes,
+      };
+
       const readings = computeAllProximityReadings(
         sampledStructures,
-        {
-          center: _balloonCenter,
-          quaternion: _balloonQuat,
-          semiAxes,
-        },
+        balloonPose,
         c.freezeTimeSec,
         c.inflationPct,
+        cohort.wallThicknessOffsetMm,
       );
       latestReadings = readings;
 
-      const riskMap: Partial<Record<OrganId, { zone: string; tempC: number }>> = {};
-      readings.forEach((r) => {
-        riskMap[r.id] = { zone: r.zone, tempC: r.estimatedTempC };
-      });
-      anatomy.updateOrganRiskVisuals(riskMap);
+      // Vagal Target Coverage % across 64 samples along cardia-fundus ablation band
+      const { info: vagalCoverage, sampleTempsC } = computeVagalBandCoverage(
+        balloonPose,
+        c.freezeTimeSec,
+        c.inflationPct,
+        cohort.hiatalShiftMm,
+      );
+      anatomy.updateAblationBandColors(sampleTempsC);
+
+      // Stomach Lumen Containment check
+      const containment = evaluateStomachContainment(
+        _balloonCenter,
+        customStomachObj ? customStomachObj.group : anatomy.organGroups.stomach,
+        cohort.hiatalShiftMm,
+        Boolean(customStomachObj),
+      );
+
       updateCaliperGeometry(readings);
-      propsRef.current.onReadingsUpdate(readings);
+      propsRef.current.onReadingsUpdate(readings, vagalCoverage, containment);
+      if (propsRef.current.sliceAxis !== 'none') {
+        emitCtSliceFrame();
+      }
     };
 
-    // 10. Projected 2D Callout Labels (Zero React re-renders during orbit!)
+    // 10. Projected 2D Callout Labels
     const labelNodes = new Map<OrganId, HTMLDivElement>();
     const _projVec = new THREE.Vector3();
 
@@ -584,7 +867,6 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       const ctrls = propsRef.current.organControls;
       const selected = propsRef.current.selectedOrganId;
 
-      // Pick key callouts to avoid visual clutter
       const showSet = new Set<OrganId>();
       latestReadings.forEach((r, idx) => {
         if (
@@ -625,7 +907,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         const sx = (_projVec.x * 0.5 + 0.5) * w;
         const sy = (-_projVec.y * 0.5 + 0.5) * h;
 
-        if (sx < 12 || sx > w - 12 || sy < 56 || sy > h - 180) {
+        if (sx < 12 || sx > w - 12 || sy < 56 || sy > h - 195) {
           el.style.opacity = '0';
           return;
         }
@@ -655,7 +937,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
                 ? '#BAE6FD'
                 : '#E2E8F0';
 
-        el.style.backgroundColor = 'rgba(7, 11, 18, 0.86)';
+        el.style.backgroundColor = 'rgba(7, 11, 18, 0.88)';
         el.style.borderColor = borderColor;
         el.style.color = textColor;
         el.textContent = `${shortName} ${r.distanceMm.toFixed(1)} mm${tempStr}`;
@@ -760,7 +1042,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
 
     controls.addEventListener('change', requestRender);
 
-    // 13. Throttled Raycasting for Hover & Click-to-Select Organ
+    // 13. Throttled Raycasting across BOTH Procedural and Active Loaded GLB/STL Organs
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
     let lastHoverTs = 0;
@@ -774,6 +1056,13 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       return null;
     };
 
+    const getRaycastRoots = (): THREE.Object3D[] => {
+      const roots: THREE.Object3D[] = [anatomy.root];
+      const activeLoaded = getActiveLoadedAbdomen();
+      if (activeLoaded) roots.push(activeLoaded.root);
+      return roots;
+    };
+
     const handlePointerMove = (e: PointerEvent) => {
       if (isGizmoDragging) return;
       const now = performance.now();
@@ -785,7 +1074,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
       raycaster.setFromCamera(pointerNdc, camera);
-      const hits = raycaster.intersectObjects(anatomy.root.children, true);
+      const hits = raycaster.intersectObjects(getRaycastRoots(), true);
       const visibleHit = hits.find((h) => {
         const oid = findOrganIdFromHit(h.object);
         return oid && propsRef.current.organControls[oid]?.visible;
@@ -813,10 +1102,14 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
       raycaster.setFromCamera(pointerNdc, camera);
-      const hits = raycaster.intersectObjects(anatomy.root.children, true);
+      const hits = raycaster.intersectObjects(getRaycastRoots(), true);
       const visibleHit = hits.find((h) => {
         const oid = findOrganIdFromHit(h.object);
-        return oid && propsRef.current.organControls[oid]?.tracked && propsRef.current.organControls[oid]?.visible;
+        return (
+          oid &&
+          propsRef.current.organControls[oid]?.tracked &&
+          propsRef.current.organControls[oid]?.visible
+        );
       });
       if (visibleHit) {
         const oid = findOrganIdFromHit(visibleHit.object);
@@ -828,7 +1121,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     renderer.domElement.addEventListener('pointerdown', handlePointerDown);
     renderer.domElement.addEventListener('pointerup', handlePointerUp);
 
-    // 14. Sync Imperative Helpers
+    // 14. Imperative Sync Helpers
     const syncCatheter = (c: CatheterState) => {
       if (!isGizmoDragging) {
         catheterHandles.root.position.set(c.positionMm[0], c.positionMm[1], c.positionMm[2]);
@@ -855,13 +1148,18 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     };
 
     const syncOrgans = (ctrls: Record<OrganId, OrganControlState>) => {
+      // Show only the currently active loaded abdomen model
+      loadedAbdomenModels.forEach((model, id) => {
+        model.root.visible = id === activeModelId;
+      });
+      const activeLoaded = getActiveLoadedAbdomen();
+
       (Object.keys(ctrls) as OrganId[]).forEach((id) => {
         const cfg = ctrls[id];
-        const glbNodes = loadedUmcgAbdomen?.mappedOrgans[id];
+        const glbNodes = activeLoaded?.mappedOrgans[id];
         const hasGlbReplacement = Boolean(glbNodes && glbNodes.length > 0 && id !== 'stomach');
         const hasCustomStomach = Boolean(customStomachObj && id === 'stomach');
 
-        // Procedural organ visibility/opacity
         const procGroup = anatomy.organGroups[id];
         if (procGroup) {
           procGroup.visible = cfg.visible && !hasGlbReplacement && !hasCustomStomach;
@@ -881,7 +1179,6 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
           });
         }
 
-        // UMCG GLB mapped nodes visibility/opacity
         if (glbNodes && id !== 'stomach') {
           glbNodes.forEach((node) => {
             node.visible = cfg.visible;
@@ -905,7 +1202,6 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
           });
         }
 
-        // Custom stomach slot
         if (customStomachObj && id === 'stomach') {
           customStomachObj.group.visible = cfg.visible;
           customStomachObj.group.traverse((obj) => {
@@ -916,27 +1212,90 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
               mats.forEach((m) => {
                 if (!m) return;
                 const isTransparent = cfg.opacity < 0.99;
-                m.transparent = isTransparent;
-                m.depthWrite = !isTransparent;
+                if (m.transparent !== isTransparent) {
+                  m.transparent = isTransparent;
+                  m.depthWrite = !isTransparent;
+                  m.needsUpdate = true;
+                }
                 m.opacity = cfg.opacity;
               });
             }
           });
         }
       });
+
+      if (propsRef.current.sliceAxis !== 'none') {
+        emitCtSliceFrame();
+      }
       requestRender();
     };
 
-    const syncLiver = (factor: number) => {
-      anatomy.setLiverEnlargement(factor);
-      // If UMCG liver GLB is loaded, gently scale its left lateral direction (+X) as well
-      const glbLiver = loadedUmcgAbdomen?.mappedOrgans.liver;
-      if (glbLiver && glbLiver.length > 0) {
-        glbLiver.forEach((n) => {
-          n.scale.set(1 + factor * 0.22, 1, 1);
-          n.updateMatrixWorld(true);
-        });
+    const syncAnatomyModifiers = () => {
+      const cohort = propsRef.current.cohort;
+      const liverFactor = propsRef.current.liverEnlargement;
+
+      // Apply modifiers to procedural baseline (including nerves/stomach/diaphragm)
+      anatomy.applyCohortModifiers({
+        liverEnlargement: liverFactor,
+        hiatalShiftMm: cohort.hiatalShiftMm,
+        spleenMedialShiftMm: cohort.spleenMedialShiftMm,
+      });
+
+      // Apply real-mesh left-lobe vertex deformation + spleen shift to active loaded GLB/STL!
+      const activeLoaded = getActiveLoadedAbdomen();
+      if (activeLoaded) {
+        activeLoaded.applyLiverEnlargement(liverFactor);
+        activeLoaded.applySpleenMedialShift(cohort.spleenMedialShiftMm);
       }
+
+      if (customStomachObj) {
+        const cal = propsRef.current.stomachCalibration;
+        customStomachObj.group.position.set(
+          92 + cal.offsetMm[0],
+          112 + cal.offsetMm[1] + cohort.hiatalShiftMm,
+          98 + cal.offsetMm[2],
+        );
+        customStomachObj.group.updateMatrixWorld(true);
+      }
+
+      rebuildSampledGeometries();
+      recomputeDistances();
+      requestRender();
+    };
+
+    const syncCalibrations = () => {
+      if (customStomachObj) {
+        const cal = propsRef.current.stomachCalibration;
+        customStomachObj.group.position.set(
+          92 + cal.offsetMm[0],
+          112 + cal.offsetMm[1] + propsRef.current.cohort.hiatalShiftMm,
+          98 + cal.offsetMm[2],
+        );
+        customStomachObj.group.scale.setScalar(cal.scale);
+        customStomachObj.group.rotation.set(
+          THREE.MathUtils.degToRad(cal.rotationDeg[0]),
+          THREE.MathUtils.degToRad(cal.rotationDeg[1]),
+          THREE.MathUtils.degToRad(cal.rotationDeg[2]),
+        );
+        customStomachObj.group.updateMatrixWorld(true);
+      }
+
+      if (customCatheterObj) {
+        const cal = propsRef.current.catheterCalibration;
+        customCatheterObj.group.position.set(
+          cal.offsetMm[0],
+          cal.offsetMm[1],
+          cal.offsetMm[2],
+        );
+        customCatheterObj.group.scale.setScalar(cal.scale);
+        customCatheterObj.group.rotation.set(
+          THREE.MathUtils.degToRad(cal.rotationDeg[0]),
+          THREE.MathUtils.degToRad(cal.rotationDeg[1]),
+          THREE.MathUtils.degToRad(cal.rotationDeg[2]),
+        );
+        customCatheterObj.group.updateMatrixWorld(true);
+      }
+
       rebuildSampledGeometries();
       recomputeDistances();
       requestRender();
@@ -946,85 +1305,139 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       if (axis === 'none') {
         activeClippingPlane.set(new THREE.Vector3(0, -1, 0), 9999);
         sliceVisualGroup.visible = false;
+        heatmapUniforms.uSliceActive.value = 0;
+        heatmapUniforms.uSlicePlaneVec.value.set(0, -1, 0, 9999);
+        propsRef.current.onCtSliceUpdate(null);
       } else if (axis === 'axial') {
-        // Horizontal CT slice (Y-plane)
         activeClippingPlane.set(new THREE.Vector3(0, -1, 0), posMm);
         sliceVisualGroup.visible = true;
         sliceVisualGroup.position.set(72, posMm, 82);
         sliceVisualGroup.rotation.set(Math.PI / 2, 0, 0);
+        heatmapUniforms.uSliceActive.value = 1;
+        heatmapUniforms.uSlicePlaneVec.value.set(0, -1, 0, posMm);
+        emitCtSliceFrame();
       } else if (axis === 'coronal') {
-        // Anterior-posterior CT slice (Z-plane)
         activeClippingPlane.set(new THREE.Vector3(0, 0, -1), posMm);
         sliceVisualGroup.visible = true;
         sliceVisualGroup.position.set(72, 122, posMm);
         sliceVisualGroup.rotation.set(0, 0, 0);
+        heatmapUniforms.uSliceActive.value = 1;
+        heatmapUniforms.uSlicePlaneVec.value.set(0, 0, -1, posMm);
+        emitCtSliceFrame();
       } else {
-        // Sagittal CT slice (X-plane)
         activeClippingPlane.set(new THREE.Vector3(-1, 0, 0), posMm);
         sliceVisualGroup.visible = true;
         sliceVisualGroup.position.set(posMm, 122, 82);
         sliceVisualGroup.rotation.set(0, Math.PI / 2, 0);
+        heatmapUniforms.uSliceActive.value = 1;
+        heatmapUniforms.uSlicePlaneVec.value.set(-1, 0, 0, posMm);
+        emitCtSliceFrame();
       }
       requestRender();
     };
 
-    // 15. GLB Drop & Slot Hot-Swap Handlers
+    const activateAbdomenModel = (modelId: string) => {
+      if (modelId !== 'procedural' && !loadedAbdomenModels.has(modelId)) return;
+      activeModelId = modelId;
+      syncOrgans(propsRef.current.organControls);
+      syncAnatomyModifiers();
+      emitAssetInfo();
+    };
+
+    const registerLoadedAbdomen = (
+      id: string,
+      label: string,
+      kind: AnatomyModelEntry['kind'],
+      fileName: string,
+      result: NormalizedGlbAbdomenResult,
+    ) => {
+      const existing = loadedAbdomenModels.get(id);
+      if (existing) {
+        scene.remove(existing.root);
+        existing.dispose();
+      }
+      // Keep merged GI mesh hidden by default so translucent isolated stomach stays clear
+      if (result.mappedOrgans.stomach) {
+        result.mappedOrgans.stomach.forEach((n) => {
+          n.visible = false;
+        });
+      }
+      loadedAbdomenModels.set(id, result);
+      scene.add(result.root);
+
+      const idx = modelEntries.findIndex((m) => m.id === id);
+      const entry: AnatomyModelEntry = {
+        id,
+        label,
+        kind,
+        fileName,
+        mappedNodeCount: result.mappedNodeNames.length,
+      };
+      if (idx >= 0) modelEntries[idx] = entry;
+      else modelEntries.push(entry);
+
+      activateAbdomenModel(id);
+    };
+
+    // 15. Asset Loader & Model Selector Imperative API
     loaderRef.current = {
-      loadAbdomenGlb: async (file: File) => {
+      loadAbdomenAsset: async (file: File) => {
         try {
           propsRef.current.onAssetError(null);
-          const result = await loadAndNormalizeAbdomenGlb(file, clippingPlanes);
-          if (loadedUmcgAbdomen) {
-            scene.remove(loadedUmcgAbdomen.root);
-            loadedUmcgAbdomen.dispose();
-          }
-          loadedUmcgAbdomen = result;
-          // Hide merged Intestine_Small_Dunne_darms by default if user wants translucent procedural stomach intact
-          if (result.mappedOrgans.stomach) {
-            result.mappedOrgans.stomach.forEach((n) => {
-              n.visible = false;
-            });
-          }
-          scene.add(result.root);
-          assetInfo.abdomenGlbName = file.name;
-          assetInfo.mappedNodes = result.mappedNodeNames;
-          propsRef.current.onAssetsChange({ ...assetInfo });
-
-          syncOrgans(propsRef.current.organControls);
-          rebuildSampledGeometries();
-          recomputeDistances();
-          requestRender();
+          const result = await loadAndNormalizeAbdomenGlb(
+            file,
+            clippingPlanes,
+            heatmapUniforms,
+          );
+          const isDefaultUmcg = file.name.toLowerCase().includes('abdomen_anatomy');
+          const id = isDefaultUmcg ? 'umcg_default' : `custom_${customModelSeq++}`;
+          const label = isDefaultUmcg
+            ? `UMCG Abdomen (${file.name})`
+            : `Imported (${file.name})`;
+          registerLoadedAbdomen(
+            id,
+            label,
+            isDefaultUmcg ? 'abdomen_glb' : 'custom_cad',
+            file.name,
+            result,
+          );
         } catch (err) {
           propsRef.current.onAssetError(
-            `Could not load ${file.name}: ${err instanceof Error ? err.message : 'Invalid GLB file'}`,
+            `Could not load ${file.name}: ${err instanceof Error ? err.message : 'Invalid 3D file'}`,
           );
         }
       },
-      loadStomachGlb: async (file: File) => {
+      loadStomachAsset: async (file: File) => {
         try {
           propsRef.current.onAssetError(null);
-          const loaded = await loadCustomAssetGlb(file, 115, clippingPlanes);
+          const loaded = await loadCustomAssetCad(file, 115, clippingPlanes, {
+            defaultColorHex: '#D88C84',
+            heatmapUniforms,
+            solidCutHex: '#B8726B',
+            opacity: propsRef.current.organControls.stomach.opacity,
+          });
           if (customStomachObj) {
             scene.remove(customStomachObj.group);
             customStomachObj.dispose();
           }
-          loaded.group.position.set(92, 112, 98);
           customStomachObj = loaded;
           scene.add(loaded.group);
-          assetInfo.stomachGlbName = file.name;
-          propsRef.current.onAssetsChange({ ...assetInfo });
+          stomachAssetName = file.name;
           syncOrgans(propsRef.current.organControls);
-          requestRender();
+          syncCalibrations();
+          emitAssetInfo();
         } catch (err) {
           propsRef.current.onAssetError(
-            `Could not load stomach GLB: ${err instanceof Error ? err.message : 'Invalid GLB'}`,
+            `Could not load stomach CAD: ${err instanceof Error ? err.message : 'Invalid file'}`,
           );
         }
       },
-      loadCatheterGlb: async (file: File) => {
+      loadCatheterAsset: async (file: File) => {
         try {
           propsRef.current.onAssetError(null);
-          const loaded = await loadCustomAssetGlb(file, 44, clippingPlanes);
+          const loaded = await loadCustomAssetCad(file, 44, clippingPlanes, {
+            defaultColorHex: '#7DD3FC',
+          });
           if (customCatheterObj) {
             catheterHandles.customModelSlot.remove(customCatheterObj.group);
             customCatheterObj.dispose();
@@ -1033,43 +1446,35 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
           catheterHandles.customModelSlot.add(loaded.group);
           catheterHandles.customModelSlot.visible = true;
           catheterHandles.proceduralParts.visible = false;
-          assetInfo.catheterGlbName = file.name;
-          propsRef.current.onAssetsChange({ ...assetInfo });
-          requestRender();
+          catheterAssetName = file.name;
+          syncCalibrations();
+          emitAssetInfo();
         } catch (err) {
           propsRef.current.onAssetError(
-            `Could not load catheter GLB: ${err instanceof Error ? err.message : 'Invalid GLB'}`,
+            `Could not load catheter CAD: ${err instanceof Error ? err.message : 'Invalid file'}`,
           );
         }
       },
+      selectAnatomyModel: (modelId: string) => {
+        activateAbdomenModel(modelId);
+      },
       resetToProcedural: () => {
-        if (loadedUmcgAbdomen) {
-          scene.remove(loadedUmcgAbdomen.root);
-          loadedUmcgAbdomen.dispose();
-          loadedUmcgAbdomen = null;
-        }
         if (customStomachObj) {
           scene.remove(customStomachObj.group);
           customStomachObj.dispose();
           customStomachObj = null;
+          stomachAssetName = null;
         }
         if (customCatheterObj) {
           catheterHandles.customModelSlot.remove(customCatheterObj.group);
           customCatheterObj.dispose();
           customCatheterObj = null;
+          catheterAssetName = null;
           catheterHandles.customModelSlot.visible = false;
           catheterHandles.proceduralParts.visible = true;
         }
-        assetInfo.abdomenGlbName = null;
-        assetInfo.stomachGlbName = null;
-        assetInfo.catheterGlbName = null;
-        assetInfo.mappedNodes = [];
-        propsRef.current.onAssetsChange({ ...assetInfo });
         propsRef.current.onAssetError(null);
-        syncOrgans(propsRef.current.organControls);
-        rebuildSampledGeometries();
-        recomputeDistances();
-        requestRender();
+        activateAbdomenModel('procedural');
       },
     };
 
@@ -1077,11 +1482,39 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       requestRender,
       syncCatheter,
       syncOrgans,
-      syncLiver,
+      syncAnatomyModifiers,
       syncSlice,
+      syncCalibrations,
       triggerCameraPreset,
       recomputeDistances,
     };
+
+    // 16. Auto-fetch `/models/abdomen_anatomy.glb` on startup (fallback to procedural cleanly)
+    let cancelledStartup = false;
+    (async () => {
+      const fetched = await fetchDefaultAbdomenGlb(
+        '/models/abdomen_anatomy.glb',
+        clippingPlanes,
+        heatmapUniforms,
+      );
+      if (cancelledStartup || disposed) {
+        fetched?.dispose();
+        return;
+      }
+      if (fetched) {
+        autoFetchState = 'loaded';
+        registerLoadedAbdomen(
+          'umcg_default',
+          'UMCG Abdomen (abdomen_anatomy.glb)',
+          'abdomen_glb',
+          'abdomen_anatomy.glb',
+          fetched,
+        );
+      } else {
+        autoFetchState = 'fallback';
+        emitAssetInfo();
+      }
+    })();
 
     // Resize & WebGL Context Lost Listeners
     const handleResize = () => {
@@ -1105,17 +1538,19 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
     renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
 
-    // Initial scene population & shader pre-warm
+    // Initial scene population
     rebuildSampledGeometries();
     syncOrgans(propsRef.current.organControls);
     syncSlice(propsRef.current.sliceAxis, propsRef.current.slicePositionMm);
     syncCatheter(propsRef.current.catheter);
+    emitAssetInfo();
     if (!isSoftwareGl) {
       renderer.compile(scene, camera);
     }
     requestRender();
 
     return () => {
+      cancelledStartup = true;
       disposed = true;
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
@@ -1130,7 +1565,8 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       anatomy.dispose();
       catheterHandles.dispose();
       matFactory.dispose();
-      loadedUmcgAbdomen?.dispose();
+      loadedAbdomenModels.forEach((m) => m.dispose());
+      loadedAbdomenModels.clear();
       customStomachObj?.dispose();
       customCatheterObj?.dispose();
       caliperGeo.dispose();
@@ -1141,6 +1577,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       sliceFrameMat.dispose();
       sliceFillGeo.dispose();
       sliceFillMat.dispose();
+      sliceCapTexture.dispose();
       envTarget.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
@@ -1153,7 +1590,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     };
   }, [loaderRef]);
 
-  // Reactive sync bridges (never recreate WebGLRenderer)
+  // Reactive sync bridges (never tear down WebGLRenderer)
   useEffect(() => {
     controllerRef.current?.syncCatheter(catheter);
   }, [
@@ -1167,6 +1604,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     catheter.freezeTimeSec,
     catheter.gizmoMode,
     showIsotherms,
+    showHeatmap,
     showCalipers,
     selectedOrganId,
   ]);
@@ -1176,8 +1614,18 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
   }, [organControls]);
 
   useEffect(() => {
-    controllerRef.current?.syncLiver(liverEnlargement);
-  }, [liverEnlargement]);
+    controllerRef.current?.syncAnatomyModifiers();
+  }, [
+    liverEnlargement,
+    cohort.id,
+    cohort.hiatalShiftMm,
+    cohort.spleenMedialShiftMm,
+    cohort.wallThicknessOffsetMm,
+  ]);
+
+  useEffect(() => {
+    controllerRef.current?.syncCalibrations();
+  }, [stomachCalibration, catheterCalibration]);
 
   useEffect(() => {
     controllerRef.current?.syncSlice(sliceAxis, slicePositionMm);
@@ -1206,11 +1654,17 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     setIsDragOver(false);
     const file = e.dataTransfer.files?.[0];
     if (!file) return;
-    if (!file.name.toLowerCase().endsWith('.glb') && !file.name.toLowerCase().endsWith('.gltf')) {
-      onAssetError('Please drop a .glb or .gltf 3D anatomy asset.');
+    const lower = file.name.toLowerCase();
+    if (
+      !lower.endsWith('.glb') &&
+      !lower.endsWith('.gltf') &&
+      !lower.endsWith('.stl') &&
+      !lower.endsWith('.obj')
+    ) {
+      onAssetError('Please drop a .glb, .gltf, .stl, or .obj 3D anatomy/CAD file.');
       return;
     }
-    await loaderRef.current?.loadAbdomenGlb(file);
+    await loaderRef.current?.loadAbdomenAsset(file);
   };
 
   return (
@@ -1220,36 +1674,41 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      {/* Isolated WebGL canvas mount */}
-      <div ref={mountRef} className="absolute inset-0 w-full h-full cursor-grab active:cursor-grabbing" />
+      <div
+        ref={mountRef}
+        className="absolute inset-0 w-full h-full cursor-grab active:cursor-grabbing"
+      />
 
-      {/* Projected 3D measurement labels layer */}
-      <div ref={labelLayerRef} className="absolute inset-0 pointer-events-none z-10 overflow-hidden" />
+      <div
+        ref={labelLayerRef}
+        className="absolute inset-0 pointer-events-none z-10 overflow-hidden"
+      />
 
-      {/* Subtle anatomical hover probe (top-left below header, zero center occlusion) */}
       {hoveredLabel && (
         <div className="pointer-events-none absolute top-14 left-5 z-20 px-2.5 py-1 bg-[#0F1623]/95 border border-slate-700/80 rounded text-xs text-slate-200 font-medium">
           {hoveredLabel}
         </div>
       )}
 
-      {/* Drag-and-drop GLB overlay */}
       {isDragOver && (
         <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#070B12]/90 border-2 border-dashed border-sky-400">
           <div className="text-center px-6 py-4 bg-[#0F1623] border border-slate-700 rounded-md">
-            <p className="text-base font-semibold text-sky-300">Drop UMCG abdomen_anatomy.glb</p>
+            <p className="text-base font-semibold text-sky-300">
+              Drop 3D Anatomy or CAD Model (.glb / .stl / .obj)
+            </p>
             <p className="text-xs text-slate-400 mt-1">
-              Automatically extracts Object_63 / frame_0 at 1 mm scale and preserves procedural diaphragm & nerves
+              Adds to Model Selector, patches localized thermal heatmap shader, and refreshes mm distance math
             </p>
           </div>
         </div>
       )}
 
-      {/* WebGL Context Lost fallback */}
       {contextLost && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-[#070B12]">
           <div className="max-w-md px-6 py-5 bg-[#0F1623] border border-slate-700 rounded-md text-center">
-            <p className="text-sm font-semibold text-slate-100">3D Graphics Context Suspended</p>
+            <p className="text-sm font-semibold text-slate-100">
+              3D Graphics Context Suspended
+            </p>
             <p className="text-xs text-slate-400 mt-2">
               Your browser temporarily paused WebGL acceleration. Reload the tab to restore the anatomical stage.
             </p>

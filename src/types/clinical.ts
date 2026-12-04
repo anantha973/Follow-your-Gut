@@ -33,6 +33,15 @@ export type GizmoMode = 'off' | 'translate' | 'rotate';
 
 export type DockTab = 'catheter' | 'anatomy' | 'distances' | 'report';
 
+export type ContainmentStatus = 'contained' | 'wall_margin' | 'outside_lumen';
+
+export type CohortId =
+  | 'standard'
+  | 'hepatomegaly'
+  | 'hiatal_hernia'
+  | 'thin_wall'
+  | 'displaced_spleen';
+
 export interface OrganControlState {
   id: OrganId;
   label: string;
@@ -76,12 +85,102 @@ export interface IsothermRadiiMm {
   r0C: number;
 }
 
+export interface LumenContainmentInfo {
+  status: ContainmentStatus;
+  /** Positive = inside lumen (mm margin to wall), negative = outside lumen (mm past outer wall) */
+  marginMm: number;
+  message: string;
+}
+
+export interface VagalCoverageInfo {
+  coveragePct: number; // 0..100% of proximal cardia-fundus ablation band <= -20 °C
+  ablatedSamples: number;
+  totalSamples: number;
+  meanBandTempC: number;
+}
+
+export interface PatientCohortProfile {
+  id: CohortId;
+  name: string;
+  shortLabel: string;
+  bmiLabel: string;
+  clinicalSummary: string;
+  liverEnlargement: number; // 0..1
+  hiatalShiftMm: number; // cranial shift (+Y) of proximal stomach/GEJ/vagus
+  spleenMedialShiftMm: number; // medial-anterior shift (-X/+Z) of spleen toward fundus
+  wallThicknessOffsetMm: number; // negative = thinner gastric wall / reduced perigastric fat buffer
+  recommendedCatheter?: Partial<CatheterState>;
+}
+
+export interface ProcedureWalkthroughStep {
+  index: number;
+  shortTitle: string;
+  title: string;
+  narration: string;
+  catheter: Partial<CatheterState>;
+  cohortId: CohortId;
+  cameraPreset: CameraPreset;
+  sliceAxis: SliceAxis;
+  slicePositionMm: number;
+}
+
+export interface CustomAssetCalibration {
+  offsetMm: [number, number, number];
+  scale: number;
+  rotationDeg: [number, number, number];
+}
+
+export interface AnatomyModelEntry {
+  id: string;
+  label: string;
+  kind: 'procedural' | 'abdomen_glb' | 'custom_cad';
+  fileName: string | null;
+  mappedNodeCount: number;
+}
+
+export interface LoadedAssetInfo {
+  models: AnatomyModelEntry[];
+  activeModelId: string;
+  autoFetchState: 'loading' | 'loaded' | 'fallback';
+  stomachAssetName: string | null;
+  catheterAssetName: string | null;
+  mappedNodes: string[];
+}
+
+export interface CtSliceSegment2D {
+  organId: OrganId;
+  label: string;
+  colorHex: string;
+  ctIntensity: number; // 0..255 grayscale Hounsfield-like luminance
+  /** 2D plane coordinates [u0, v0, u1, v1, ...] in mm */
+  segments: number[];
+}
+
+export interface CtSliceFrame {
+  axis: SliceAxis;
+  positionMm: number;
+  organContours: CtSliceSegment2D[];
+  balloonCenterUV: [number, number];
+  balloonRadiusUV: [number, number];
+  balloonCrossSectionValid: boolean;
+  isothermsMm: IsothermRadiiMm;
+  freezeTimeSec: number;
+}
+
 export interface TelemetrySnapshot {
   timestampIso: string;
   procedure: 'Sedivention Blizzard Gastric Cryo-Ablation';
+  activeAnatomyModel: string;
   anatomySource: 'procedural_mm_calibrated' | 'umcg_glb_hybrid';
-  liverVariant: 'normal' | 'enlarged_left_lobe';
-  liverEnlargementFactor: number;
+  cohort: {
+    id: CohortId;
+    name: string;
+    liverVariant: 'normal' | 'enlarged_left_lobe';
+    liverEnlargementFactor: number;
+    hiatalShiftMm: number;
+    spleenMedialShiftMm: number;
+    wallThicknessOffsetMm: number;
+  };
   catheter: {
     positionMm: [number, number, number];
     rotationDeg: [number, number, number];
@@ -89,6 +188,12 @@ export interface TelemetrySnapshot {
     balloonDiameterMm: number;
     balloonLengthMm: number;
     freezeTimeSec: number;
+  };
+  targetMetrics: {
+    vagalCoveragePct: number;
+    meanBandTempC: number;
+    lumenContainment: ContainmentStatus;
+    lumenMarginMm: number;
   };
   isothermsMm: IsothermRadiiMm;
   overallStatus: 'optimal' | 'caution' | 'danger';
@@ -102,14 +207,8 @@ export interface ClinicalPreset {
   description: string;
   catheter: Partial<CatheterState>;
   liverEnlargement: number;
+  cohortId?: CohortId;
   cameraPreset?: CameraPreset;
-}
-
-export interface LoadedAssetInfo {
-  abdomenGlbName: string | null;
-  stomachGlbName: string | null;
-  catheterGlbName: string | null;
-  mappedNodes: string[];
 }
 
 declare global {

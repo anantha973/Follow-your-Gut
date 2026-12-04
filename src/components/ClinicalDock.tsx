@@ -11,35 +11,51 @@ import {
   EyeOff,
   Copy,
   Download,
-  Send,
   Check,
+  ListChecks,
 } from 'lucide-react';
 import type {
   CatheterState,
   ClinicalPreset,
+  CohortId,
   DockTab,
   GizmoMode,
   IsothermRadiiMm,
+  LoadedAssetInfo,
+  LumenContainmentInfo,
   OrganControlState,
   OrganId,
+  PatientCohortProfile,
   ProximityReading,
   SliceAxis,
   TelemetrySnapshot,
+  VagalCoverageInfo,
 } from '../types/clinical';
-import { CLINICAL_PRESETS } from '../engine/clinicalPresets';
+import { CLINICAL_PRESETS, COHORT_LIST } from '../engine/clinicalPresets';
 import { CryoCurveChart } from './CryoCurveChart';
+import { ProcedureWalkthroughBar } from './ProcedureWalkthroughBar';
 
 interface ClinicalDockProps {
   activeTab: DockTab;
   onTabChange: (tab: DockTab) => void;
   collapsed: boolean;
   onToggleCollapse: () => void;
+  walkthroughOpen: boolean;
+  walkthroughStep: number;
+  walkthroughAutoPlay: boolean;
+  onToggleWalkthrough: () => void;
+  onSelectWalkthroughStep: (idx: number) => void;
+  onToggleWalkthroughAutoPlay: () => void;
   catheter: CatheterState;
   onUpdateCatheter: (patch: Partial<CatheterState>) => void;
   onPathProgressChange: (progress: number) => void;
   onApplyPreset: (preset: ClinicalPreset) => void;
   organControls: Record<OrganId, OrganControlState>;
   onUpdateOrgan: (id: OrganId, patch: Partial<OrganControlState>) => void;
+  assetInfo: LoadedAssetInfo;
+  onSelectAnatomyModel: (modelId: string) => void;
+  activeCohort: PatientCohortProfile;
+  onSelectCohort: (cohortId: CohortId) => void;
   liverEnlargement: number;
   onLiverEnlargementChange: (val: number) => void;
   sliceAxis: SliceAxis;
@@ -48,11 +64,15 @@ interface ClinicalDockProps {
   onSlicePositionChange: (mm: number) => void;
   showIsotherms: boolean;
   onToggleIsotherms: () => void;
+  showHeatmap: boolean;
+  onToggleHeatmap: () => void;
   showCalipers: boolean;
   onToggleCalipers: () => void;
   showLabels: boolean;
   onToggleLabels: () => void;
   readings: ProximityReading[];
+  vagalCoverage: VagalCoverageInfo;
+  containment: LumenContainmentInfo;
   isotherms: IsothermRadiiMm;
   selectedOrganId: OrganId | null;
   onSelectOrgan: (id: OrganId | null) => void;
@@ -85,12 +105,22 @@ export const ClinicalDock: React.FC<ClinicalDockProps> = ({
   onTabChange,
   collapsed,
   onToggleCollapse,
+  walkthroughOpen,
+  walkthroughStep,
+  walkthroughAutoPlay,
+  onToggleWalkthrough,
+  onSelectWalkthroughStep,
+  onToggleWalkthroughAutoPlay,
   catheter,
   onUpdateCatheter,
   onPathProgressChange,
   onApplyPreset,
   organControls,
   onUpdateOrgan,
+  assetInfo,
+  onSelectAnatomyModel,
+  activeCohort,
+  onSelectCohort,
   liverEnlargement,
   onLiverEnlargementChange,
   sliceAxis,
@@ -99,22 +129,21 @@ export const ClinicalDock: React.FC<ClinicalDockProps> = ({
   onSlicePositionChange,
   showIsotherms,
   onToggleIsotherms,
+  showHeatmap,
+  onToggleHeatmap,
   showCalipers,
   onToggleCalipers,
   showLabels,
   onToggleLabels,
   readings,
+  vagalCoverage,
+  containment,
   isotherms,
   selectedOrganId,
   onSelectOrgan,
   telemetry,
 }) => {
   const [copied, setCopied] = useState(false);
-  const [webhookUrl, setWebhookUrl] = useState('');
-  const [webhookStatus, setWebhookStatus] = useState<{
-    kind: 'idle' | 'sending' | 'ok' | 'err';
-    msg: string;
-  }>({ kind: 'idle', msg: '' });
 
   const selectedReading =
     readings.find((r) => r.id === selectedOrganId) ??
@@ -128,23 +157,29 @@ export const ClinicalDock: React.FC<ClinicalDockProps> = ({
   const cautionCount = readings.filter(
     (r) => r.category !== 'target_nerve' && r.zone === 'caution',
   ).length;
-  const ablatedVagalCount = readings.filter(
-    (r) => r.category === 'target_nerve' && r.zone === 'target_ablated',
-  ).length;
 
   const statusSummaryText =
-    dangerCount > 0
-      ? `✖ ${dangerCount} Off-Target Danger`
-      : cautionCount > 0
-        ? `▲ ${cautionCount} Proximity Caution`
-        : '● All Off-Target Safe';
+    containment.status === 'outside_lumen'
+      ? '✖ Outside Lumen'
+      : dangerCount > 0
+        ? `✖ ${dangerCount} Off-Target Danger`
+        : cautionCount > 0
+          ? `▲ ${cautionCount} Caution`
+          : '● Off-Target Safe';
 
   const statusSummaryClass =
-    dangerCount > 0
+    containment.status === 'outside_lumen' || dangerCount > 0
       ? 'text-rose-400'
       : cautionCount > 0
         ? 'text-amber-400'
         : 'text-emerald-400';
+
+  const containmentBadge =
+    containment.status === 'outside_lumen'
+      ? { text: '✖ Outside Lumen', cls: 'text-rose-400' }
+      : containment.status === 'wall_margin'
+        ? { text: '▲ Wall Margin', cls: 'text-amber-400' }
+        : { text: '● Inside Lumen', cls: 'text-emerald-400' };
 
   const balloonDiaMm = (9 + (catheter.inflationPct / 100) * 31).toFixed(0);
   const balloonLenMm = (36 + (catheter.inflationPct / 100) * 4).toFixed(0);
@@ -173,52 +208,9 @@ export const ClinicalDock: React.FC<ClinicalDockProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `blizzard-cryo-telemetry-${Math.round(catheter.freezeTimeSec)}s.json`;
+    a.download = `blizzard-${activeCohort.id}-${Math.round(catheter.freezeTimeSec)}s.json`;
     a.click();
     URL.revokeObjectURL(url);
-  };
-
-  const handleSendWebhook = async () => {
-    const trimmed = webhookUrl.trim();
-    if (!trimmed) {
-      setWebhookStatus({ kind: 'err', msg: 'Enter an HTTPS endpoint URL first.' });
-      return;
-    }
-    try {
-      const parsed = new URL(trimmed);
-      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-        setWebhookStatus({ kind: 'err', msg: 'URL must begin with http:// or https://.' });
-        return;
-      }
-    } catch {
-      setWebhookStatus({ kind: 'err', msg: 'Invalid endpoint URL format.' });
-      return;
-    }
-
-    setWebhookStatus({ kind: 'sending', msg: 'Dispatching telemetry snapshot...' });
-    try {
-      const res = await fetch(trimmed, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(telemetry),
-      });
-      if (!res.ok) {
-        setWebhookStatus({
-          kind: 'err',
-          msg: `Endpoint returned HTTP ${res.status}.`,
-        });
-      } else {
-        setWebhookStatus({
-          kind: 'ok',
-          msg: `Dispatched successfully (HTTP ${res.status}).`,
-        });
-      }
-    } catch (err) {
-      setWebhookStatus({
-        kind: 'err',
-        msg: `Network/CORS blocked (${err instanceof Error ? err.message : 'request failed'}). Use Copy JSON or window.__BLIZZARD_TELEMETRY__.`,
-      });
-    }
   };
 
   const organOrder: OrganId[] = [
@@ -240,27 +232,69 @@ export const ClinicalDock: React.FC<ClinicalDockProps> = ({
   ];
 
   return (
-    <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 w-[min(1120px,96vw)] flex flex-col items-center pointer-events-none">
-      {/* Top collapse/expand handle + quiet inline clinical summary */}
-      <div className="pointer-events-auto flex items-center gap-4 px-3.5 py-1 bg-[#0C121E]/95 border border-b-0 border-slate-800 rounded-t-md text-xs">
+    <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 w-[min(1140px,96vw)] flex flex-col items-center pointer-events-none">
+      {/* Compact 5-Step Guided Procedure Walkthrough Bar (above bottom dock) */}
+      {walkthroughOpen && !collapsed && (
+        <ProcedureWalkthroughBar
+          activeStepIndex={walkthroughStep}
+          autoPlay={walkthroughAutoPlay}
+          onSelectStep={onSelectWalkthroughStep}
+          onToggleAutoPlay={onToggleWalkthroughAutoPlay}
+          onClose={onToggleWalkthrough}
+        />
+      )}
+
+      {/* Top collapse/expand handle + quiet inline clinical telemetry summary */}
+      <div className="pointer-events-auto flex items-center gap-3.5 px-3.5 py-1 bg-[#0C121E]/96 border border-b-0 border-slate-800 rounded-t-md text-xs">
         <button
           type="button"
           onClick={onToggleCollapse}
           className="inline-flex items-center gap-1.5 text-slate-300 hover:text-sky-300 font-medium transition-colors cursor-pointer whitespace-nowrap"
         >
-          {collapsed ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          {collapsed ? (
+            <ChevronUp className="w-3.5 h-3.5" />
+          ) : (
+            <ChevronDown className="w-3.5 h-3.5" />
+          )}
           {collapsed ? 'Show Controls (H)' : 'Hide Controls (H)'}
         </button>
 
-        <span className="text-slate-700" aria-hidden="true">|</span>
+        <span className="text-slate-700" aria-hidden="true">
+          |
+        </span>
+
+        <button
+          type="button"
+          onClick={onToggleWalkthrough}
+          className={`inline-flex items-center gap-1 font-medium transition-colors cursor-pointer whitespace-nowrap ${
+            walkthroughOpen
+              ? 'text-sky-300'
+              : 'text-slate-400 hover:text-slate-100'
+          }`}
+        >
+          <ListChecks className="w-3.5 h-3.5" />
+          5-Step Demo
+        </button>
+
+        <span className="hidden sm:inline text-slate-700" aria-hidden="true">
+          |
+        </span>
 
         <div className="hidden sm:flex items-center gap-3 font-mono text-[11px] tabular-nums">
           <span className={statusSummaryClass}>{statusSummaryText}</span>
-          <span className="text-slate-600" aria-hidden="true">·</span>
-          <span className="text-sky-300">
-            ◆ Vagus {ablatedVagalCount}/2
+          <span className="text-slate-600" aria-hidden="true">
+            ·
           </span>
-          <span className="text-slate-600" aria-hidden="true">·</span>
+          <span className="text-sky-300">
+            ◆ Vagal Band {vagalCoverage.coveragePct}%
+          </span>
+          <span className="text-slate-600" aria-hidden="true">
+            ·
+          </span>
+          <span className={containmentBadge.cls}>{containmentBadge.text}</span>
+          <span className="text-slate-600" aria-hidden="true">
+            ·
+          </span>
           <span className="text-slate-300">
             {balloonDiaMm}×{balloonLenMm} mm · {Math.round(catheter.freezeTimeSec)}s
           </span>
@@ -278,7 +312,7 @@ export const ClinicalDock: React.FC<ClinicalDockProps> = ({
                   { id: 'catheter', label: 'Catheter & Cryo' },
                   { id: 'anatomy', label: 'Anatomy & Slices' },
                   { id: 'distances', label: 'Distances & Curve' },
-                  { id: 'report', label: 'Clinical Report' },
+                  { id: 'report', label: 'Cohort & Report' },
                 ] as Array<{ id: DockTab; label: string }>
               ).map((tab) => (
                 <button
@@ -296,8 +330,17 @@ export const ClinicalDock: React.FC<ClinicalDockProps> = ({
               ))}
             </div>
 
-            {/* Quick viewport overlay toggles */}
+            {/* Viewport overlay toggles */}
             <div className="hidden md:flex items-center gap-4 text-xs text-slate-400">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer hover:text-slate-200 whitespace-nowrap">
+                <input
+                  type="checkbox"
+                  checked={showHeatmap}
+                  onChange={onToggleHeatmap}
+                  className="accent-sky-400"
+                />
+                Heatmap
+              </label>
               <label className="inline-flex items-center gap-1.5 cursor-pointer hover:text-slate-200 whitespace-nowrap">
                 <input
                   type="checkbox"
@@ -314,7 +357,7 @@ export const ClinicalDock: React.FC<ClinicalDockProps> = ({
                   onChange={onToggleCalipers}
                   className="accent-sky-400"
                 />
-                3D Calipers
+                Calipers
               </label>
               <label className="inline-flex items-center gap-1.5 cursor-pointer hover:text-slate-200 whitespace-nowrap">
                 <input
@@ -333,7 +376,7 @@ export const ClinicalDock: React.FC<ClinicalDockProps> = ({
             {/* TAB 1: CATHETER & CRYO */}
             {activeTab === 'catheter' && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                {/* Column 1: Placement & Gizmo (5 cols) */}
+                {/* Column 1: Placement & Gizmo */}
                 <div className="lg:col-span-5 space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-slate-200">
@@ -345,7 +388,11 @@ export const ClinicalDock: React.FC<ClinicalDockProps> = ({
                           { id: 'off', label: 'Orbit', icon: null },
                           { id: 'translate', label: 'Move', icon: Move },
                           { id: 'rotate', label: 'Rotate', icon: RotateCw },
-                        ] as Array<{ id: GizmoMode; label: string; icon: React.ComponentType<{ className?: string }> | null }>
+                        ] as Array<{
+                          id: GizmoMode;
+                          label: string;
+                          icon: React.ComponentType<{ className?: string }> | null;
+                        }>
                       ).map((m) => {
                         const Icon = m.icon;
                         return (
@@ -386,7 +433,7 @@ export const ClinicalDock: React.FC<ClinicalDockProps> = ({
                     />
                   </div>
 
-                  {/* Balloon Inflation 0..100% (4 cm x 4 cm) */}
+                  {/* Balloon Inflation */}
                   <div className="space-y-1">
                     <div className="flex justify-between text-xs">
                       <span className="text-slate-400">Balloon Inflation</span>
@@ -412,7 +459,7 @@ export const ClinicalDock: React.FC<ClinicalDockProps> = ({
                     {(
                       [
                         { idx: 0, label: 'Med-Lat (X)', min: 35, max: 145 },
-                        { idx: 1, label: 'Inf-Sup (Y)', min: 85, max: 165 },
+                        { idx: 1, label: 'Inf-Sup (Y)', min: 85, max: 168 },
                         { idx: 2, label: 'Post-Ant (Z)', min: 55, max: 135 },
                       ] as const
                     ).map((axis) => (
@@ -441,7 +488,7 @@ export const ClinicalDock: React.FC<ClinicalDockProps> = ({
                   </div>
                 </div>
 
-                {/* Column 2: Cryo-Freezing Timer 0-360s (4 cols) */}
+                {/* Column 2: Cryo-Freezing Timer 0-360s */}
                 <div className="lg:col-span-4 space-y-3 lg:border-l lg:border-slate-800 lg:pl-5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-slate-200">
@@ -521,30 +568,36 @@ export const ClinicalDock: React.FC<ClinicalDockProps> = ({
                     />
                   </div>
 
-                  {/* Live radial isotherm depth readout */}
-                  <div className="grid grid-cols-3 gap-2 pt-1 text-center bg-[#070B12] border border-slate-800 rounded p-2">
+                  {/* Live radial isotherm depth + vagal coverage readout */}
+                  <div className="grid grid-cols-4 gap-1.5 text-center bg-[#070B12] border border-slate-800 rounded p-2">
                     <div>
-                      <div className="text-[10px] text-slate-400">-40 °C Core</div>
+                      <div className="text-[10px] text-slate-400">-40 °C</div>
                       <div className="font-mono tabular-nums text-xs font-semibold text-sky-400 mt-0.5">
-                        {isotherms.rNeg40C.toFixed(1)} mm
+                        {isotherms.rNeg40C.toFixed(1)}mm
                       </div>
                     </div>
-                    <div className="border-x border-slate-800">
-                      <div className="text-[10px] text-slate-400">-20 °C Ablate</div>
+                    <div className="border-l border-slate-800">
+                      <div className="text-[10px] text-slate-400">-20 °C</div>
                       <div className="font-mono tabular-nums text-xs font-semibold text-sky-300 mt-0.5">
-                        {isotherms.rNeg20C.toFixed(1)} mm
+                        {isotherms.rNeg20C.toFixed(1)}mm
                       </div>
                     </div>
-                    <div>
-                      <div className="text-[10px] text-slate-400">0 °C Iceball</div>
+                    <div className="border-l border-slate-800">
+                      <div className="text-[10px] text-slate-400">0 °C</div>
                       <div className="font-mono tabular-nums text-xs font-semibold text-slate-200 mt-0.5">
-                        {isotherms.r0C.toFixed(1)} mm
+                        {isotherms.r0C.toFixed(1)}mm
+                      </div>
+                    </div>
+                    <div className="border-l border-slate-800">
+                      <div className="text-[10px] text-slate-400">Coverage</div>
+                      <div className="font-mono tabular-nums text-xs font-semibold text-sky-300 mt-0.5">
+                        {vagalCoverage.coveragePct}%
                       </div>
                     </div>
                   </div>
                 </div>
 
-                {/* Column 3: Clinical Demo Scenarios (3 cols) */}
+                {/* Column 3: Clinical Scenarios */}
                 <div className="lg:col-span-3 space-y-2 lg:border-l lg:border-slate-800 lg:pl-5">
                   <span className="text-xs font-semibold text-slate-200 block">
                     Clinical Scenarios
@@ -568,22 +621,45 @@ export const ClinicalDock: React.FC<ClinicalDockProps> = ({
               </div>
             )}
 
-            {/* TAB 2: ANATOMY & SLICES */}
+            {/* TAB 2: ANATOMY, MODEL SELECTOR & CT SLICES */}
             {activeTab === 'anatomy' && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                {/* Left: Variability + CT Cross-Section Slicer (4 cols) */}
-                <div className="lg:col-span-4 space-y-4">
-                  {/* Anatomical Variability: Normal vs Enlarged Left Liver Lobe */}
-                  <div className="space-y-1.5">
+                {/* Left: Model Selector + Liver Variability + CT Slicer */}
+                <div className="lg:col-span-4 space-y-3">
+                  {/* Active 3D Anatomy Model Selector */}
+                  <div className="space-y-1">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-semibold text-slate-200">
-                        Left Liver Lobe Variability
+                        Anatomy Model Source
+                      </span>
+                      <span className="font-mono text-[10px] text-slate-400">
+                        {assetInfo.models.length} loaded
+                      </span>
+                    </div>
+                    <select
+                      value={assetInfo.activeModelId}
+                      onChange={(e) => onSelectAnatomyModel(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs bg-[#070B12] border border-slate-800 focus:border-sky-500 rounded text-slate-200 outline-none cursor-pointer"
+                    >
+                      {assetInfo.models.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Left Liver Lobe Variability (Works on both Procedural & Real Loaded Liver) */}
+                  <div className="space-y-1 pt-2 border-t border-slate-800">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-slate-200">
+                        Left Liver Lobe Morph
                       </span>
                       <span className="font-mono tabular-nums text-sky-300">
                         {liverEnlargement < 0.35
                           ? 'Normal (>5 cm)'
                           : liverEnlargement < 0.75
-                            ? 'Mild Enlargement'
+                            ? 'Moderate'
                             : 'Enlarged (≤5 cm)'}
                       </span>
                     </div>
@@ -598,29 +674,13 @@ export const ClinicalDock: React.FC<ClinicalDockProps> = ({
                       }
                       className="w-full clinical-slider"
                     />
-                    <div className="flex justify-between text-[11px] text-slate-400">
-                      <button
-                        type="button"
-                        onClick={() => onLiverEnlargementChange(0)}
-                        className="hover:text-slate-200 cursor-pointer"
-                      >
-                        Normal Anatomy
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onLiverEnlargementChange(1)}
-                        className="hover:text-amber-300 cursor-pointer"
-                      >
-                        Enlarged Left Lobe
-                      </button>
-                    </div>
                   </div>
 
-                  {/* Hardware CT Cross-Section Slicer */}
-                  <div className="space-y-2 pt-3 border-t border-slate-800">
+                  {/* CT Cross-Section Slicer (3D Solid Caps + 2D CT Inset) */}
+                  <div className="space-y-1.5 pt-2 border-t border-slate-800">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-semibold text-slate-200">
-                        CT Cross-Section Plane
+                        CT Slice Plane (3D + 2D)
                       </span>
                       <div className="flex items-center gap-1 bg-[#070B12] p-0.5 border border-slate-800 rounded">
                         {(['none', 'axial', 'coronal', 'sagittal'] as SliceAxis[]).map(
@@ -666,7 +726,7 @@ export const ClinicalDock: React.FC<ClinicalDockProps> = ({
                   </div>
                 </div>
 
-                {/* Right: Organ Visibility & Opacity Matrix (8 cols) */}
+                {/* Right: Organ Visibility & Opacity Matrix */}
                 <div className="lg:col-span-8 lg:border-l lg:border-slate-800 lg:pl-5">
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-xs font-semibold text-slate-200">
@@ -676,7 +736,7 @@ export const ClinicalDock: React.FC<ClinicalDockProps> = ({
                       Toggle visibility or fade individual structures
                     </span>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2 max-h-[155px] overflow-y-auto clinical-scroll pr-1">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2 max-h-[168px] overflow-y-auto clinical-scroll pr-1">
                     {organOrder.map((id) => {
                       const o = organControls[id];
                       return (
@@ -741,20 +801,29 @@ export const ClinicalDock: React.FC<ClinicalDockProps> = ({
               </div>
             )}
 
-            {/* TAB 3: DISTANCES & EMPIRICAL CRYO CURVE */}
+            {/* TAB 3: DISTANCES, VAGAL COVERAGE & EMPIRICAL CRYO CURVE */}
             {activeTab === 'distances' && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                {/* Surface-to-Surface Proximity Table (6 cols) */}
-                <div className="lg:col-span-6">
-                  <div className="flex items-center justify-between mb-1.5">
-                    <span className="text-xs font-semibold text-slate-200">
-                      Surface-to-Surface Clearance (Balloon Outer Wall)
-                    </span>
-                    <span className="text-[11px] text-slate-400">
-                      Click row to probe on curve
+                <div className="lg:col-span-6 space-y-2">
+                  {/* Target Vagal Coverage % & Stomach Containment Bar */}
+                  <div className="flex items-center justify-between gap-3 px-2.5 py-1.5 bg-[#070B12] border border-slate-800 rounded text-xs">
+                    <div className="flex items-center gap-2 font-mono tabular-nums">
+                      <span className="text-slate-400">Vagal Band ≤-20°C:</span>
+                      <span className="font-semibold text-sky-300">
+                        {vagalCoverage.coveragePct}%
+                      </span>
+                      <span className="text-slate-600">·</span>
+                      <span className="text-slate-400">
+                        Mean {vagalCoverage.meanBandTempC.toFixed(1)}°C
+                      </span>
+                    </div>
+                    <span className={`font-mono text-[11px] ${containmentBadge.cls}`}>
+                      {containmentBadge.text}
                     </span>
                   </div>
-                  <div className="max-h-[192px] overflow-y-auto clinical-scroll border border-slate-800 rounded bg-[#070B12]">
+
+                  {/* Surface-to-Surface Clearance Table */}
+                  <div className="max-h-[162px] overflow-y-auto clinical-scroll border border-slate-800 rounded bg-[#070B12]">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead className="sticky top-0 bg-[#0F1623] text-[11px] text-slate-400 border-b border-slate-800">
                         <tr>
@@ -806,7 +875,7 @@ export const ClinicalDock: React.FC<ClinicalDockProps> = ({
                   </div>
                 </div>
 
-                {/* Empirical Cryo-Freezing Curve SVG (6 cols) */}
+                {/* Empirical Cryo-Freezing Curve SVG */}
                 <div className="lg:col-span-6 lg:border-l lg:border-slate-800 lg:pl-5">
                   <CryoCurveChart
                     freezeTimeSec={catheter.freezeTimeSec}
@@ -820,50 +889,63 @@ export const ClinicalDock: React.FC<ClinicalDockProps> = ({
               </div>
             )}
 
-            {/* TAB 4: CLINICAL REPORT & ADAPTION LABS TELEMETRY HOOK */}
+            {/* TAB 4: SYNTHETIC PATIENT COHORT & ADAPTION LABS BRIEFING */}
             {activeTab === 'report' && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                {/* Deterministic Clinical Summary (6 cols) */}
+                {/* Left: 5-Case Synthetic Patient Cohort Switcher + Deterministic Briefing */}
                 <div className="lg:col-span-6 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-slate-200">
-                      Deterministic Procedural Risk Briefing
+                      Synthetic Patient Cohort Stress Cases
                     </span>
-                    <span className={`font-mono text-xs font-semibold ${statusSummaryClass}`}>
-                      {statusSummaryText}
+                    <span className="font-mono text-[11px] text-slate-400">
+                      {activeCohort.bmiLabel}
                     </span>
                   </div>
 
-                  <div className="space-y-2 text-xs text-slate-300 leading-relaxed max-h-[145px] overflow-y-auto clinical-scroll pr-1">
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {COHORT_LIST.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => onSelectCohort(c.id)}
+                        className={`px-2 py-1.5 text-[11px] font-medium rounded border text-center transition-colors cursor-pointer truncate ${
+                          activeCohort.id === c.id
+                            ? 'bg-sky-500/15 border-sky-400 text-sky-300'
+                            : 'bg-[#070B12] border-slate-800 text-slate-400 hover:text-slate-100'
+                        }`}
+                        title={c.clinicalSummary}
+                      >
+                        {c.shortLabel}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Deterministic Clinical Assessment Bullets */}
+                  <div className="space-y-1.5 text-xs text-slate-300 leading-relaxed max-h-[120px] overflow-y-auto clinical-scroll pr-1 pt-1">
                     {telemetry.summaryBullets.map((b, i) => (
                       <p key={i} className="text-slate-300">
                         {i + 1}. {b}
                       </p>
                     ))}
                   </div>
-
-                  <div className="flex items-center gap-3 text-[11px] font-mono text-slate-400 pt-1 border-t border-slate-800">
-                    <span>API Hook: window.__BLIZZARD_TELEMETRY__</span>
-                    <span aria-hidden="true">·</span>
-                    <span>Source: {telemetry.anatomySource}</span>
-                  </div>
                 </div>
 
-                {/* Adaption Labs JSON Export & Webhook Hook (6 cols) */}
+                {/* Right: Adaption Labs Structured Briefing & Browser Telemetry API */}
                 <div className="lg:col-span-6 lg:border-l lg:border-slate-800 lg:pl-5 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-slate-200">
-                      Adaption Labs Telemetry Payload & Webhook
+                      Adaption Labs Clinical Briefing & API
                     </span>
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={handleCopyJson}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-sky-500 hover:bg-sky-400 text-slate-950 rounded transition-colors cursor-pointer"
                       >
                         {copied ? (
                           <>
-                            <Check className="w-3 h-3 text-emerald-400" /> Copied
+                            <Check className="w-3 h-3" /> Copied
                           </>
                         ) : (
                           <>
@@ -881,49 +963,42 @@ export const ClinicalDock: React.FC<ClinicalDockProps> = ({
                     </div>
                   </div>
 
-                  {/* Optional Webhook Dispatcher */}
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="url"
-                      value={webhookUrl}
-                      onChange={(e) => setWebhookUrl(e.target.value)}
-                      placeholder="https://api.adaption.ai/v1/telemetry (optional webhook)"
-                      className="flex-1 px-2.5 py-1.5 text-xs font-mono bg-[#070B12] border border-slate-800 focus:border-sky-500 rounded text-slate-200 placeholder:text-slate-600 outline-none"
-                    />
-                    <button
-                      type="button"
-                      disabled={webhookStatus.kind === 'sending'}
-                      onClick={handleSendWebhook}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 rounded transition-colors cursor-pointer whitespace-nowrap"
-                    >
-                      <Send className="w-3 h-3" />
-                      Send
-                    </button>
+                  {/* Compact Live KPI Summary for Sponsor Track */}
+                  <div className="grid grid-cols-3 gap-2 text-center bg-[#070B12] border border-slate-800 rounded p-2">
+                    <div>
+                      <div className="text-[10px] text-slate-400">Vagal Coverage</div>
+                      <div className="font-mono tabular-nums text-xs font-semibold text-sky-300 mt-0.5">
+                        {vagalCoverage.coveragePct}%
+                      </div>
+                    </div>
+                    <div className="border-x border-slate-800">
+                      <div className="text-[10px] text-slate-400">Containment</div>
+                      <div className={`font-mono text-xs font-semibold mt-0.5 ${containmentBadge.cls}`}>
+                        {containment.status === 'contained'
+                          ? 'Inside'
+                          : containment.status === 'wall_margin'
+                            ? 'Margin'
+                            : 'Outside'}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-slate-400">Risk Verdict</div>
+                      <div className={`font-mono text-xs font-semibold mt-0.5 capitalize ${statusSummaryClass}`}>
+                        {telemetry.overallStatus}
+                      </div>
+                    </div>
                   </div>
 
-                  {webhookStatus.kind !== 'idle' && (
-                    <p
-                      className={`text-[11px] font-mono ${
-                        webhookStatus.kind === 'ok'
-                          ? 'text-emerald-400'
-                          : webhookStatus.kind === 'err'
-                            ? 'text-rose-400'
-                            : 'text-sky-300'
-                      }`}
-                    >
-                      {webhookStatus.msg}
-                    </p>
-                  )}
-
-                  {/* Compact Live JSON Preview */}
+                  {/* Live Structured JSON Schema Preview + JS Event Hook */}
                   <pre className="h-[88px] overflow-auto clinical-scroll p-2 bg-[#070B12] border border-slate-800 rounded text-[10px] font-mono text-slate-400 leading-snug select-text">
                     {JSON.stringify(
                       {
+                        activeAnatomyModel: telemetry.activeAnatomyModel,
+                        cohort: telemetry.cohort.id,
                         overallStatus: telemetry.overallStatus,
-                        liverVariant: telemetry.liverVariant,
-                        catheter: telemetry.catheter,
+                        targetMetrics: telemetry.targetMetrics,
                         isothermsMm: telemetry.isothermsMm,
-                        closestStructures: telemetry.structures.slice(0, 5).map((s) => ({
+                        closestStructures: telemetry.structures.slice(0, 4).map((s) => ({
                           id: s.id,
                           mm: s.distanceMm,
                           tempC: s.estimatedTempC,
@@ -934,6 +1009,11 @@ export const ClinicalDock: React.FC<ClinicalDockProps> = ({
                       2,
                     )}
                   </pre>
+
+                  <div className="text-[10px] font-mono text-slate-500 flex items-center justify-between">
+                    <span>window.__BLIZZARD_TELEMETRY__</span>
+                    <span>Event: blizzard:telemetry</span>
+                  </div>
                 </div>
               </div>
             )}

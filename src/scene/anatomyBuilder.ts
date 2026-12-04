@@ -1,21 +1,25 @@
 import * as THREE from 'three';
 import type { OrganId } from '../types/clinical';
+import { ABLATION_BAND_CURVE } from '../engine/clinicalPresets';
 import type { OrganMaterialSet } from './proceduralMaterials';
+import {
+  attachThermalHeatmapToMaterial,
+  type ThermalHeatmapUniforms,
+} from './thermalHeatmapShader';
 
 export interface ProceduralAnatomyHandles {
   root: THREE.Group;
   organGroups: Record<OrganId, THREE.Group>;
   setLiverEnlargement: (factor: number) => void;
-  updateOrganRiskVisuals: (
-    riskMap: Partial<Record<OrganId, { zone: string; tempC: number }>>,
-  ) => void;
+  applyCohortModifiers: (params: {
+    liverEnlargement: number;
+    hiatalShiftMm: number;
+    spleenMedialShiftMm: number;
+  }) => void;
+  updateAblationBandColors: (sampleTempsC: Float32Array) => void;
   dispose: () => void;
 }
 
-/**
- * Helper to sculpt an ellipsoid/sphere with deterministic organic harmonics
- * so visceral organs look genuinely anatomical rather than primitive spheres.
- */
 function createSculptedOrganGeometry(
   rx: number,
   ry: number,
@@ -37,21 +41,15 @@ function createSculptedOrganGeometry(
     pos.setXYZ(i, v.x, v.y, v.z);
   }
   geo.computeVertexNormals();
+  geo.computeBoundingBox();
   geo.computeBoundingSphere();
   return geo;
 }
 
-/**
- * Builds the entire millimeter-calibrated upper abdominal anatomy scene
- * matching `abdomen_anatomy.glb` (`Object_63 / frame_0`) bounding boxes
- * and Sedivention's clinical neighborhood map (within 5 cm of gastric fundus).
- *
- * Units: 1 Three.js unit = 1 mm.
- * Axes: +X = Anatomical Left, +Y = Superior, +Z = Anterior.
- */
 export function buildProceduralUpperAbdomen(
   materials: OrganMaterialSet,
   clippingPlanes: THREE.Plane[],
+  heatmapUniforms: ThermalHeatmapUniforms,
 ): ProceduralAnatomyHandles {
   const root = new THREE.Group();
   root.name = 'ProceduralUpperAbdomen';
@@ -79,7 +77,7 @@ export function buildProceduralUpperAbdomen(
   };
 
   // ---------------------------------------------------------------------------
-  // 1. PROXIMAL STOMACH & GASTRIC FUNDUS (Translucent anatomical envelope + target band)
+  // 1. PROXIMAL STOMACH & GASTRIC FUNDUS + PER-SEGMENT ABLATION BAND
   // ---------------------------------------------------------------------------
   const stomachGroup = makeGroup('stomach');
   const stomachMat = materials.createOrganMaterial({
@@ -88,19 +86,23 @@ export function buildProceduralUpperAbdomen(
     seed: 11,
     roughness: 0.45,
     clearcoat: 0.4,
-    opacity: 0.36,
+    opacity: 0.34,
     doubleSide: true,
     veinDensity: 0.5,
   });
+  attachThermalHeatmapToMaterial(stomachMat, heatmapUniforms, {
+    isTargetNerve: false,
+    applyHeatmap: false,
+    solidCutHex: '#B8726B',
+  });
 
-  // Sculpted J-shaped stomach via smooth variable-radius tube + fundus dome
   const stomachSpine = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(73, 150, 89),  // Cardia
-    new THREE.Vector3(97, 137, 94),  // Proximal fundus-cardia junction
-    new THREE.Vector3(114, 114, 96), // Upper greater curvature / body
-    new THREE.Vector3(96, 76, 108),  // Mid-body
-    new THREE.Vector3(64, 62, 116),  // Incisura / antrum
-    new THREE.Vector3(34, 72, 106),  // Pylorus
+    new THREE.Vector3(73, 150, 89),
+    new THREE.Vector3(97, 137, 94),
+    new THREE.Vector3(114, 114, 96),
+    new THREE.Vector3(96, 76, 108),
+    new THREE.Vector3(64, 62, 116),
+    new THREE.Vector3(34, 72, 106),
   ]);
 
   const stomachBodyGeo = trackGeo(new THREE.TubeGeometry(stomachSpine, 56, 1, 28, false));
@@ -110,10 +112,10 @@ export function buildProceduralUpperAbdomen(
   const ringCount = 57;
   const radialVerts = 29;
   const radiiProfile = (u: number) => {
-    if (u < 0.14) return 11 + (u / 0.14) * 16; // Cardia widens rapidly
-    if (u < 0.42) return 27 + Math.sin(((u - 0.14) / 0.28) * Math.PI) * 9; // Fundus/upper body
-    if (u < 0.78) return 26 - ((u - 0.42) / 0.36) * 9; // Mid body tapering
-    return 17 - ((u - 0.78) / 0.22) * 8; // Pyloric canal
+    if (u < 0.14) return 11 + (u / 0.14) * 16;
+    if (u < 0.42) return 27 + Math.sin(((u - 0.14) / 0.28) * Math.PI) * 9;
+    if (u < 0.78) return 26 - ((u - 0.42) / 0.36) * 9;
+    return 17 - ((u - 0.78) / 0.22) * 8;
   };
   for (let i = 0; i < ringCount; i++) {
     const u = i / (ringCount - 1);
@@ -123,7 +125,6 @@ export function buildProceduralUpperAbdomen(
       const idx = i * radialVerts + j;
       if (idx >= stPos.count) continue;
       stTmp.fromBufferAttribute(stPos, idx).sub(stCenter);
-      // Slight anterior-posterior flattening + rugae micro-ripple
       const angle = (j / (radialVerts - 1)) * Math.PI * 2;
       const rugae = 1 + 0.03 * Math.sin(angle * 7 + u * 16);
       stTmp.multiplyScalar(rad * rugae);
@@ -132,11 +133,11 @@ export function buildProceduralUpperAbdomen(
     }
   }
   stomachBodyGeo.computeVertexNormals();
+  stomachBodyGeo.computeBoundingBox();
   const stomachBodyMesh = new THREE.Mesh(stomachBodyGeo, stomachMat);
   stomachBodyMesh.renderOrder = 3;
   stomachGroup.add(stomachBodyMesh);
 
-  // Superior Gastric Fundus Dome (bulging cleanly above cardia level up to Y≈156)
   const fundusDomeGeo = trackGeo(
     createSculptedOrganGeometry(29, 25, 24, (ux, uy, uz, v) => {
       if (uy > 0) v.x += uy * 4;
@@ -148,25 +149,26 @@ export function buildProceduralUpperAbdomen(
   fundusDome.renderOrder = 3;
   stomachGroup.add(fundusDome);
 
-  // Cardia-Fundus Target Ablation Line Band (oblique 4 cm band matching PDF page 3)
-  const ablationBandCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(78, 148, 108),
-    new THREE.Vector3(96, 144, 114),
-    new THREE.Vector3(114, 134, 110),
-    new THREE.Vector3(122, 122, 95),
-    new THREE.Vector3(112, 122, 78),
-    new THREE.Vector3(92, 132, 74),
-    new THREE.Vector3(76, 144, 82),
-  ], true);
-  const ablationBandGeo = trackGeo(new THREE.TubeGeometry(ablationBandCurve, 64, 1.4, 10, true));
+  // Per-segment vertex-colored Cardia–Fundus Target Ablation Band (64 tubular segments)
+  const BAND_TUBULAR_SEGS = 64;
+  const BAND_RADIAL_SEGS = 10;
+  const ablationBandGeo = trackGeo(
+    new THREE.TubeGeometry(ABLATION_BAND_CURVE, BAND_TUBULAR_SEGS, 1.55, BAND_RADIAL_SEGS, true),
+  );
+  const bandVertCount = ablationBandGeo.attributes.position.count;
+  const bandColors = new Float32Array(bandVertCount * 3);
+  for (let i = 0; i < bandVertCount; i++) {
+    bandColors[i * 3] = 0.22;
+    bandColors[i * 3 + 1] = 0.74;
+    bandColors[i * 3 + 2] = 0.97;
+  }
+  ablationBandGeo.setAttribute('color', new THREE.BufferAttribute(bandColors, 3));
+
   const ablationBandMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: '#38BDF8',
-      emissive: '#0284C7',
-      emissiveIntensity: 0.7,
-      roughness: 0.3,
+    new THREE.MeshBasicMaterial({
+      vertexColors: true,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.88,
       clippingPlanes,
     }),
   );
@@ -174,8 +176,41 @@ export function buildProceduralUpperAbdomen(
   ablationBandMesh.renderOrder = 4;
   stomachGroup.add(ablationBandMesh);
 
+  const _cAblated = new THREE.Color('#38BDF8');
+  const _cCooling = new THREE.Color('#7DD3FC');
+  const _cUnablated = new THREE.Color('#64748B');
+  const _cTmp = new THREE.Color();
+
+  const updateAblationBandColors = (sampleTempsC: Float32Array) => {
+    const colorAttr = ablationBandGeo.getAttribute('color') as THREE.BufferAttribute;
+    const radialStride = BAND_RADIAL_SEGS + 1;
+    const n = sampleTempsC.length;
+    if (n === 0) return;
+
+    for (let seg = 0; seg <= BAND_TUBULAR_SEGS; seg++) {
+      const sampleIdx = Math.min(n - 1, Math.floor((seg / BAND_TUBULAR_SEGS) * n));
+      const tempC = sampleTempsC[sampleIdx];
+      if (tempC <= -20) {
+        _cTmp.copy(_cAblated);
+      } else if (tempC <= 0) {
+        const f = THREE.MathUtils.clamp((0 - tempC) / 20, 0, 1);
+        _cTmp.copy(_cCooling).lerp(_cAblated, f);
+      } else {
+        const f = THREE.MathUtils.clamp((25 - tempC) / 25, 0, 1);
+        _cTmp.copy(_cUnablated).lerp(_cCooling, f * 0.45);
+      }
+      for (let r = 0; r < radialStride; r++) {
+        const idx = seg * radialStride + r;
+        if (idx < colorAttr.count) {
+          colorAttr.setXYZ(idx, _cTmp.r, _cTmp.g, _cTmp.b);
+        }
+      }
+    }
+    colorAttr.needsUpdate = true;
+  };
+
   // ---------------------------------------------------------------------------
-  // 2. ABDOMINAL ESOPHAGUS (<= 50 mm at GEJ)
+  // 2. ABDOMINAL ESOPHAGUS
   // ---------------------------------------------------------------------------
   const esophGroup = makeGroup('esophagus');
   const esophMat = materials.createOrganMaterial({
@@ -185,21 +220,28 @@ export function buildProceduralUpperAbdomen(
     roughness: 0.5,
     clearcoat: 0.3,
     opacity: 0.78,
+    doubleSide: true,
     veinDensity: 0.35,
+  });
+  attachThermalHeatmapToMaterial(esophMat, heatmapUniforms, {
+    isTargetNerve: false,
+    applyHeatmap: true,
+    solidCutHex: '#A65F62',
   });
   const esophCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(54, 212, 70),
     new THREE.Vector3(58, 186, 76),
-    new THREE.Vector3(64, 166, 83), // Hiatus
-    new THREE.Vector3(73, 151, 89), // GEJ / Cardia
+    new THREE.Vector3(64, 166, 83),
+    new THREE.Vector3(73, 151, 89),
   ]);
   const esophGeo = trackGeo(new THREE.TubeGeometry(esophCurve, 36, 9.2, 20, false));
+  esophGeo.computeBoundingBox();
   const esophMesh = new THREE.Mesh(esophGeo, esophMat);
   esophMesh.castShadow = true;
   esophGroup.add(esophMesh);
 
   // ---------------------------------------------------------------------------
-  // 3. LEFT HEMIDIAPHRAGM (Superior muscular dome — often direct contact)
+  // 3. LEFT HEMIDIAPHRAGM
   // ---------------------------------------------------------------------------
   const diaphragmGroup = makeGroup('diaphragm');
   const diaphragmMat = materials.createOrganMaterial({
@@ -212,37 +254,37 @@ export function buildProceduralUpperAbdomen(
     doubleSide: true,
     veinDensity: 0.7,
   });
+  attachThermalHeatmapToMaterial(diaphragmMat, heatmapUniforms, {
+    isTargetNerve: false,
+    applyHeatmap: true,
+    solidCutHex: '#943F49',
+  });
 
-  // Sculpted bi-domed thoracic diaphragm focusing on the left hemidiaphragm over the fundus
   const diaGeo = trackGeo(new THREE.PlaneGeometry(255, 195, 48, 36));
   diaGeo.rotateX(-Math.PI / 2);
   const dPos = diaGeo.attributes.position;
   for (let i = 0; i < dPos.count; i++) {
-    const lx = dPos.getX(i); // -127..+127
-    const lz = dPos.getZ(i); // -97..+97
-    const worldX = lx + 65;  // spans -62..192
-    const worldZ = lz + 85;  // spans -12..182
-
-    // Elliptical thoracic ribcage boundary trimming via vertical skirt drop
+    const lx = dPos.getX(i);
+    const lz = dPos.getZ(i);
+    const worldX = lx + 65;
+    const worldZ = lz + 85;
     const nx = (worldX - 65) / 132;
     const nz = (worldZ - 85) / 98;
     const r2 = nx * nx + nz * nz;
-
-    // Right dome sits slightly higher (~186 mm over right liver), left dome arches at ~164 mm over fundus
     const rightDome = 36 * Math.exp(-((worldX - 5) ** 2 / 4600 + (worldZ - 86) ** 2 / 4200));
     const leftDome = 24 * Math.exp(-((worldX - 110) ** 2 / 4200 + (worldZ - 88) ** 2 / 3800));
     const skirtDrop = Math.max(0, r2 - 0.52) * 58;
     const y = 143 + rightDome + leftDome - skirtDrop;
-
     dPos.setXYZ(i, worldX, y, worldZ);
   }
   diaGeo.computeVertexNormals();
+  diaGeo.computeBoundingBox();
   const diaphragmMesh = new THREE.Mesh(diaGeo, diaphragmMat);
   diaphragmMesh.renderOrder = 2;
   diaphragmGroup.add(diaphragmMesh);
 
   // ---------------------------------------------------------------------------
-  // 4. SPLEEN (UMCG bounds: [147.8..195.8, 80.2..156.5, 20.9..70.7])
+  // 4. SPLEEN (with Displaced Spleen cohort shift)
   // ---------------------------------------------------------------------------
   const spleenGroup = makeGroup('spleen');
   const spleenMat = materials.createOrganMaterial({
@@ -251,17 +293,20 @@ export function buildProceduralUpperAbdomen(
     seed: 44,
     roughness: 0.34,
     clearcoat: 0.52,
+    doubleSide: true,
     veinDensity: 0.45,
+  });
+  attachThermalHeatmapToMaterial(spleenMat, heatmapUniforms, {
+    isTargetNerve: false,
+    applyHeatmap: true,
+    solidCutHex: '#632954',
   });
   const spleenGeo = trackGeo(
     createSculptedOrganGeometry(24, 38, 24.5, (ux, uy, uz, v) => {
-      // Concave gastric impression on medial-anterior face (-X, +Z)
       if (ux < 0 && uz > -0.2) {
         v.x += 5.5 * Math.abs(ux) * Math.max(0, uz + 0.3);
       }
-      // Subtle splenic notches along anterior border
       v.z += Math.sin(uy * 7.5) * 1.6 * Math.max(0, uz);
-      // Slight oblique tilt matching left 9th-11th ribs
       const tilt = uy * 0.25;
       v.z += tilt * 14;
       v.x -= tilt * 6;
@@ -273,17 +318,15 @@ export function buildProceduralUpperAbdomen(
   spleenMesh.receiveShadow = true;
   spleenGroup.add(spleenMesh);
 
-  // Splenic hilum indentation marker / pedicle
   const hilumCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(142, 108, 62),
     new THREE.Vector3(154, 114, 56),
   ]);
   const hilumGeo = trackGeo(new THREE.TubeGeometry(hilumCurve, 12, 4.2, 10, false));
-  const hilumMesh = new THREE.Mesh(hilumGeo, spleenMat);
-  spleenGroup.add(hilumMesh);
+  spleenGroup.add(new THREE.Mesh(hilumGeo, spleenMat));
 
   // ---------------------------------------------------------------------------
-  // 5. PANCREAS (UMCG bounds: [12.4..156.1, 27.8..118.1, 44.5..121.6])
+  // 5. PANCREAS
   // ---------------------------------------------------------------------------
   const pancreasGroup = makeGroup('pancreas');
   const pancreasMat = materials.createOrganMaterial({
@@ -292,14 +335,20 @@ export function buildProceduralUpperAbdomen(
     seed: 55,
     roughness: 0.62,
     clearcoat: 0.14,
+    doubleSide: true,
     veinDensity: 0.9,
   });
+  attachThermalHeatmapToMaterial(pancreasMat, heatmapUniforms, {
+    isTargetNerve: false,
+    applyHeatmap: true,
+    solidCutHex: '#B68542',
+  });
   const pancCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(24, 52, 92),  // Head (duodenal C-loop)
-    new THREE.Vector3(48, 70, 96),  // Neck
-    new THREE.Vector3(82, 86, 84),  // Body anterior to aorta
-    new THREE.Vector3(116, 98, 74), // Distal body
-    new THREE.Vector3(144, 108, 62), // Tail approaching splenic hilum (<= 5 cm of fundus)
+    new THREE.Vector3(24, 52, 92),
+    new THREE.Vector3(48, 70, 96),
+    new THREE.Vector3(82, 86, 84),
+    new THREE.Vector3(116, 98, 74),
+    new THREE.Vector3(144, 108, 62),
   ]);
   const pancGeo = trackGeo(new THREE.TubeGeometry(pancCurve, 44, 1, 18, false));
   const pPos = pancGeo.attributes.position;
@@ -315,18 +364,19 @@ export function buildProceduralUpperAbdomen(
       pTmp.fromBufferAttribute(pPos, idx).sub(pCenter);
       const lobule = 1 + 0.12 * Math.sin(u * 42) * Math.cos(j * 1.4);
       pTmp.multiplyScalar(rad * lobule);
-      pTmp.z *= 0.72; // Retroperitoneal flattening
+      pTmp.z *= 0.72;
       pPos.setXYZ(idx, pCenter.x + pTmp.x, pCenter.y + pTmp.y, pCenter.z + pTmp.z);
     }
   }
   pancGeo.computeVertexNormals();
+  pancGeo.computeBoundingBox();
   const pancreasMesh = new THREE.Mesh(pancGeo, pancreasMat);
   pancreasMesh.castShadow = true;
   pancreasMesh.receiveShadow = true;
   pancreasGroup.add(pancreasMesh);
 
   // ---------------------------------------------------------------------------
-  // 6. LEFT KIDNEY (UMCG bounds: [108.3..178.7, 20.8..121.1, -25.0..48.7])
+  // 6. LEFT KIDNEY
   // ---------------------------------------------------------------------------
   const kidneyLGroup = makeGroup('kidney_l');
   const kidneyMat = materials.createOrganMaterial({
@@ -335,14 +385,18 @@ export function buildProceduralUpperAbdomen(
     seed: 66,
     roughness: 0.38,
     clearcoat: 0.45,
+    doubleSide: true,
     veinDensity: 0.4,
+  });
+  attachThermalHeatmapToMaterial(kidneyMat, heatmapUniforms, {
+    isTargetNerve: false,
+    applyHeatmap: true,
+    solidCutHex: '#803833',
   });
   const kidneyLGeo = trackGeo(
     createSculptedOrganGeometry(31, 49, 25, (ux, uy, uz, v) => {
-      // Bean-shaped medial hilum indentation (-X side for left kidney)
       const hilum = Math.exp(-(uy * uy) / 0.22) * Math.max(0, -ux);
       v.x += hilum * 14;
-      // Curve upper pole slightly medial & anterior
       v.x -= uy * 5;
       v.z += uy * 4;
     }),
@@ -353,7 +407,6 @@ export function buildProceduralUpperAbdomen(
   kidneyLMesh.receiveShadow = true;
   kidneyLGroup.add(kidneyLMesh);
 
-  // Left suprarenal (adrenal) cap atop upper pole
   const adrenalGeo = trackGeo(
     createSculptedOrganGeometry(15, 11, 10, (ux, uy, uz, v) => {
       if (uy > 0) {
@@ -368,14 +421,19 @@ export function buildProceduralUpperAbdomen(
     seed: 67,
     roughness: 0.55,
     clearcoat: 0.2,
+    doubleSide: true,
+  });
+  attachThermalHeatmapToMaterial(adrenalMat, heatmapUniforms, {
+    isTargetNerve: false,
+    applyHeatmap: true,
+    solidCutHex: '#A67F3C',
   });
   const adrenalL = new THREE.Mesh(adrenalGeo, adrenalMat);
   adrenalL.position.set(126, 118, 24);
   kidneyLGroup.add(adrenalL);
 
   // ---------------------------------------------------------------------------
-  // 7. LIVER — RIGHT LOBE + DYNAMIC VARIABLE LEFT LOBE (Normal > 50mm vs Enlarged <= 50mm)
-  //    UMCG bounds: [-86.4..158.9, 26.2..176.5, -12.6..184.6]
+  // 7. LIVER — RIGHT LOBE + DYNAMIC VARIABLE LEFT LOBE
   // ---------------------------------------------------------------------------
   const liverGroup = makeGroup('liver');
   const liverMat = materials.createOrganMaterial({
@@ -385,13 +443,17 @@ export function buildProceduralUpperAbdomen(
     roughness: 0.3,
     clearcoat: 0.58,
     opacity: 0.78,
+    doubleSide: true,
     veinDensity: 0.35,
   });
+  attachThermalHeatmapToMaterial(liverMat, heatmapUniforms, {
+    isTargetNerve: false,
+    applyHeatmap: true,
+    solidCutHex: '#732624',
+  });
 
-  // Main Right & Central Hepatic Lobe
   const rightLiverGeo = trackGeo(
     createSculptedOrganGeometry(66, 62, 62, (ux, uy, uz, v) => {
-      // Wedge taper toward inferior-anterior margin and smooth diaphragmatic dome superiorly
       if (uy < 0) {
         v.z += uy * 12;
         v.x -= uy * 10;
@@ -399,7 +461,6 @@ export function buildProceduralUpperAbdomen(
       if (ux > 0.3) {
         v.y *= 1 - (ux - 0.3) * 0.45;
       }
-      // Slight renal/visceral concavity posteriorly
       if (uz < -0.2 && uy < 0.2) {
         v.z += 12 * Math.abs(uz);
       }
@@ -411,22 +472,16 @@ export function buildProceduralUpperAbdomen(
   rightLiverMesh.receiveShadow = true;
   liverGroup.add(rightLiverMesh);
 
-  // Variable Left Hepatic Lobe (pivoted near falciform ligament at X ≈ 18)
-  // At liverEnlargement = 0: tip ends near X ≈ 46 mm (distance to balloon > 50 mm)
-  // At liverEnlargement = 1: elongates across anterior cardia/fundus to X ≈ 108 mm (distance <= 15 mm!)
   const leftLiverPivot = new THREE.Group();
   leftLiverPivot.position.set(16, 136, 128);
   const leftLiverGeo = trackGeo(
     createSculptedOrganGeometry(34, 24, 24, (ux, uy, uz, v) => {
-      // Triangular wedge tapering smoothly toward +X tip
       const taper = THREE.MathUtils.clamp(1 - (ux + 0.3) * 0.48, 0.25, 1.1);
       v.y *= taper;
       v.z *= 0.85 * taper;
-      // Slight anterior curve over lesser curvature / cardia
       v.z -= Math.max(0, ux) * 6;
     }),
   );
-  // Shift geometry so pivot is at the right/medial base (X = 0) and lobe extends along +X
   leftLiverGeo.translate(16, 0, 0);
   const leftLiverMesh = new THREE.Mesh(leftLiverGeo, liverMat);
   leftLiverMesh.castShadow = true;
@@ -436,8 +491,6 @@ export function buildProceduralUpperAbdomen(
 
   const setLiverEnlargement = (factor: number) => {
     const f = THREE.MathUtils.clamp(factor, 0, 1);
-    // Normal (f=0): compact left lobe reaching X ≈ 44 mm -> > 50 mm from fundus balloon
-    // Enlarged (f=1): hypertrophic left lobe sweeping leftward & slightly posterior-anterior over fundus
     leftLiverPivot.scale.set(0.58 + f * 1.38, 0.82 + f * 0.48, 0.82 + f * 0.42);
     leftLiverPivot.position.set(14 + f * 6, 136 + f * 4, 132 - f * 7);
     leftLiverPivot.rotation.set(0, f * 0.14, -f * 0.06);
@@ -446,7 +499,7 @@ export function buildProceduralUpperAbdomen(
   setLiverEnlargement(0);
 
   // ---------------------------------------------------------------------------
-  // 8. TARGET NERVES: ANTERIOR (LEFT) & POSTERIOR VAGAL TRUNKS
+  // 8. TARGET & OFF-TARGET NERVES (with Localized Thermal Heatmap Shader!)
   // ---------------------------------------------------------------------------
   const buildNerveGroup = (
     id: OrganId,
@@ -454,22 +507,29 @@ export function buildProceduralUpperAbdomen(
     emissiveHex: string,
     trunks: THREE.Vector3[][],
     radius: number,
+    isTargetNerve: boolean,
   ) => {
     const g = makeGroup(id);
     const mat = trackMat(
       new THREE.MeshStandardMaterial({
         color: colorHex,
         emissive: emissiveHex,
-        emissiveIntensity: 0.38,
+        emissiveIntensity: 0.34,
         roughness: 0.35,
         metalness: 0.05,
         clippingPlanes,
       }),
     );
+    attachThermalHeatmapToMaterial(mat, heatmapUniforms, {
+      isTargetNerve,
+      applyHeatmap: true,
+      solidCutHex: colorHex,
+    });
     trunks.forEach((pts, idx) => {
       const curve = new THREE.CatmullRomCurve3(pts);
       const r = idx === 0 ? radius : radius * 0.72;
       const geo = trackGeo(new THREE.TubeGeometry(curve, 36, r, 10, false));
+      geo.computeBoundingBox();
       const mesh = new THREE.Mesh(geo, mat);
       mesh.renderOrder = 5;
       g.add(mesh);
@@ -477,7 +537,6 @@ export function buildProceduralUpperAbdomen(
     return g;
   };
 
-  // Left (Anterior) Vagal Trunk: courses down anterior distal esophagus onto anterior cardia-fundus (2-3.5 mm from optimal balloon)
   buildNerveGroup(
     'vagus_anterior',
     '#FACC15',
@@ -488,17 +547,15 @@ export function buildProceduralUpperAbdomen(
         new THREE.Vector3(64, 178, 88),
         new THREE.Vector3(76, 154, 101),
         new THREE.Vector3(94, 144, 114.5),
-        new THREE.Vector3(102, 133, 118.2), // ~2.2 mm from optimal 40x40 balloon outer surface!
+        new THREE.Vector3(102, 133, 118.2),
         new THREE.Vector3(96, 114, 118),
         new THREE.Vector3(82, 92, 122),
       ],
-      // Anterior gastric fundic branch
       [
         new THREE.Vector3(76, 154, 101),
         new THREE.Vector3(98, 152, 110),
         new THREE.Vector3(114, 142, 108),
       ],
-      // Hepatic branch
       [
         new THREE.Vector3(76, 154, 101),
         new THREE.Vector3(62, 138, 106),
@@ -506,9 +563,9 @@ export function buildProceduralUpperAbdomen(
       ],
     ],
     1.55,
+    true,
   );
 
-  // Posterior Vagal Trunk: courses along posterior distal esophagus onto posterior fundus (2.8-4 mm from optimal balloon)
   buildNerveGroup(
     'vagus_posterior',
     '#EAB308',
@@ -519,11 +576,10 @@ export function buildProceduralUpperAbdomen(
         new THREE.Vector3(62, 176, 72),
         new THREE.Vector3(75, 152, 78),
         new THREE.Vector3(93, 140, 74.2),
-        new THREE.Vector3(101, 131, 72.8), // ~3.2 mm from optimal 40x40 balloon outer surface!
+        new THREE.Vector3(101, 131, 72.8),
         new THREE.Vector3(92, 112, 74),
         new THREE.Vector3(76, 96, 66),
       ],
-      // Posterior fundic ("criminal nerve of Grassi") branch
       [
         new THREE.Vector3(75, 152, 78),
         new THREE.Vector3(96, 148, 76),
@@ -531,12 +587,9 @@ export function buildProceduralUpperAbdomen(
       ],
     ],
     1.5,
+    true,
   );
 
-  // ---------------------------------------------------------------------------
-  // 9. OFF-TARGET DANGER NERVES: LEFT PHRENIC NERVE & CELIAC PLEXUS
-  // ---------------------------------------------------------------------------
-  // Left Phrenic Nerve: descends laterally to pericardium and branches on superior surface of left hemidiaphragm
   buildNerveGroup(
     'phrenic_l',
     '#FB7185',
@@ -545,7 +598,7 @@ export function buildProceduralUpperAbdomen(
       [
         new THREE.Vector3(98, 224, 96),
         new THREE.Vector3(106, 196, 98),
-        new THREE.Vector3(102, 173, 94), // Pierces left hemidiaphragm dome (~15 mm above optimal balloon)
+        new THREE.Vector3(102, 173, 94),
         new THREE.Vector3(122, 166, 86),
         new THREE.Vector3(144, 154, 78),
       ],
@@ -560,9 +613,9 @@ export function buildProceduralUpperAbdomen(
       ],
     ],
     1.35,
+    false,
   );
 
-  // Celiac Plexus: deep posterior autonomic ganglia wrapping celiac trunk (35-50 mm deep posterior)
   const celiacGroup = buildNerveGroup(
     'celiac_plexus',
     '#F97316',
@@ -575,7 +628,7 @@ export function buildProceduralUpperAbdomen(
       ],
       [
         new THREE.Vector3(64, 102, 60),
-        new THREE.Vector3(84, 112, 66), // Fundic sympathetic twig approaching <= 50 mm
+        new THREE.Vector3(84, 112, 66),
       ],
       [
         new THREE.Vector3(64, 102, 60),
@@ -584,18 +637,23 @@ export function buildProceduralUpperAbdomen(
       ],
     ],
     1.3,
+    false,
   );
-  // Paired celiac ganglion nodes
   const ganglionGeo = trackGeo(new THREE.SphereGeometry(4.2, 14, 12));
   const ganglionMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: '#F97316',
       emissive: '#9A3412',
-      emissiveIntensity: 0.45,
+      emissiveIntensity: 0.42,
       roughness: 0.4,
       clippingPlanes,
     }),
   );
+  attachThermalHeatmapToMaterial(ganglionMat, heatmapUniforms, {
+    isTargetNerve: false,
+    applyHeatmap: true,
+    solidCutHex: '#C25912',
+  });
   const gangL = new THREE.Mesh(ganglionGeo, ganglionMat);
   gangL.position.set(66, 102, 58);
   const gangR = new THREE.Mesh(ganglionGeo, ganglionMat);
@@ -603,7 +661,7 @@ export function buildProceduralUpperAbdomen(
   celiacGroup.add(gangL, gangR);
 
   // ---------------------------------------------------------------------------
-  // 10. REFERENCE ORIENTATION STRUCTURES: VESSELS, GALLBLADDER, KIDNEY_R, HEART
+  // 9. REFERENCE ORIENTATION STRUCTURES
   // ---------------------------------------------------------------------------
   const vesselsGroup = makeGroup('vessels');
   const arteryMat = trackMat(
@@ -611,19 +669,30 @@ export function buildProceduralUpperAbdomen(
       color: '#B91C1C',
       roughness: 0.36,
       clearcoat: 0.4,
+      side: THREE.DoubleSide,
       clippingPlanes,
     }),
   );
+  attachThermalHeatmapToMaterial(arteryMat, heatmapUniforms, {
+    isTargetNerve: false,
+    applyHeatmap: false,
+    solidCutHex: '#991B1B',
+  });
   const veinMat = trackMat(
     new THREE.MeshPhysicalMaterial({
       color: '#2563EB',
       roughness: 0.4,
       clearcoat: 0.35,
+      side: THREE.DoubleSide,
       clippingPlanes,
     }),
   );
+  attachThermalHeatmapToMaterial(veinMat, heatmapUniforms, {
+    isTargetNerve: false,
+    applyHeatmap: false,
+    solidCutHex: '#1D4ED8',
+  });
 
-  // Abdominal Aorta
   const aortaCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(56, 205, 42),
     new THREE.Vector3(58, 152, 44),
@@ -632,7 +701,6 @@ export function buildProceduralUpperAbdomen(
   ]);
   vesselsGroup.add(new THREE.Mesh(trackGeo(new THREE.TubeGeometry(aortaCurve, 32, 9.5, 16, false)), arteryMat));
 
-  // Celiac trunk -> Splenic artery (tortuous along superior pancreas) + Left gastric artery
   const splenicArtCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(58, 104, 52),
     new THREE.Vector3(76, 106, 64),
@@ -649,7 +717,6 @@ export function buildProceduralUpperAbdomen(
   ]);
   vesselsGroup.add(new THREE.Mesh(trackGeo(new THREE.TubeGeometry(leftGastricCurve, 18, 2.5, 8, false)), arteryMat));
 
-  // Inferior Vena Cava & Portal Vein
   const ivcCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(32, 200, 48),
     new THREE.Vector3(34, 145, 50),
@@ -666,7 +733,6 @@ export function buildProceduralUpperAbdomen(
   ]);
   vesselsGroup.add(new THREE.Mesh(trackGeo(new THREE.TubeGeometry(portalCurve, 26, 4.4, 10, false)), veinMat));
 
-  // Gallbladder tucked beneath right hepatic lobe
   const gbGroup = makeGroup('gallbladder');
   const gbMat = materials.createOrganMaterial({
     color: '#4E7D4E',
@@ -674,6 +740,12 @@ export function buildProceduralUpperAbdomen(
     seed: 88,
     roughness: 0.35,
     clearcoat: 0.5,
+    doubleSide: true,
+  });
+  attachThermalHeatmapToMaterial(gbMat, heatmapUniforms, {
+    isTargetNerve: false,
+    applyHeatmap: false,
+    solidCutHex: '#3B633B',
   });
   const gbGeo = trackGeo(
     createSculptedOrganGeometry(12, 22, 12, (ux, uy, uz, v) => {
@@ -687,7 +759,6 @@ export function buildProceduralUpperAbdomen(
   gbMesh.rotation.set(0.35, 0, -0.45);
   gbGroup.add(gbMesh);
 
-  // Right Kidney (UMCG bounds: [-39..24.7, 7.4..107.8, -23.7..44.0])
   const kidneyRGroup = makeGroup('kidney_r');
   const kidneyRGeo = trackGeo(
     createSculptedOrganGeometry(30, 48, 24, (ux, uy, uz, v) => {
@@ -699,7 +770,6 @@ export function buildProceduralUpperAbdomen(
   kidneyRMesh.position.set(-8, 58, 12);
   kidneyRGroup.add(kidneyRMesh);
 
-  // Heart (UMCG bounds: [2.7..122.7, 150.3..310.5, 40.9..169.4])
   const heartGroup = makeGroup('heart');
   const heartMat = materials.createOrganMaterial({
     color: '#9F3642',
@@ -708,10 +778,15 @@ export function buildProceduralUpperAbdomen(
     roughness: 0.36,
     clearcoat: 0.45,
     opacity: 0.35,
+    doubleSide: true,
+  });
+  attachThermalHeatmapToMaterial(heartMat, heatmapUniforms, {
+    isTargetNerve: false,
+    applyHeatmap: false,
+    solidCutHex: '#7A2430',
   });
   const heartGeo = trackGeo(
     createSculptedOrganGeometry(48, 56, 44, (ux, uy, uz, v) => {
-      // Cardiac apex pointing inferior-left-anterior
       if (uy < 0) {
         v.x += -uy * 16;
         v.z += -uy * 10;
@@ -725,45 +800,28 @@ export function buildProceduralUpperAbdomen(
   heartMesh.position.set(66, 214, 108);
   heartGroup.add(heartMesh);
 
-  // Dynamic risk tinting: subtly illuminates off-target danger structures or ablated vagal trunks
-  const updateOrganRiskVisuals = (
-    riskMap: Partial<Record<OrganId, { zone: string; tempC: number }>>,
-  ) => {
-    const applyEmissive = (group: THREE.Group, hex: string, intensity: number) => {
-      group.traverse((obj) => {
-        if ((obj as THREE.Mesh).isMesh) {
-          const m = (obj as THREE.Mesh).material as THREE.MeshStandardMaterial;
-          if (m && 'emissive' in m && m.emissive) {
-            m.emissive.set(hex);
-            m.emissiveIntensity = intensity;
-          }
-        }
-      });
-    };
+  // Apply synthetic patient cohort anatomical transforms cleanly
+  const applyCohortModifiers = ({
+    liverEnlargement,
+    hiatalShiftMm,
+    spleenMedialShiftMm,
+  }: {
+    liverEnlargement: number;
+    hiatalShiftMm: number;
+    spleenMedialShiftMm: number;
+  }) => {
+    setLiverEnlargement(liverEnlargement);
 
-    (Object.keys(organGroups) as OrganId[]).forEach((id) => {
-      const group = organGroups[id];
-      const info = riskMap[id];
-      if (!info) return;
+    // Hiatal hernia cranial shift (+Y) on proximal stomach, GEJ, and vagal trunks
+    stomachGroup.position.set(0, hiatalShiftMm, 0);
+    esophGroup.position.set(0, hiatalShiftMm * 0.75, 0);
+    organGroups.vagus_anterior.position.set(0, hiatalShiftMm, 0);
+    organGroups.vagus_posterior.position.set(0, hiatalShiftMm, 0);
 
-      if (id === 'vagus_anterior' || id === 'vagus_posterior') {
-        if (info.zone === 'target_ablated') {
-          applyEmissive(group, '#38BDF8', 0.95); // Frozen cryo-cyan target success!
-        } else if (info.zone === 'target_cooling') {
-          applyEmissive(group, '#0EA5E9', 0.5);
-        } else {
-          applyEmissive(group, '#854D0E', 0.32);
-        }
-      } else if (id !== 'stomach' && id !== 'vessels' && id !== 'gallbladder' && id !== 'kidney_r' && id !== 'heart') {
-        if (info.zone === 'danger') {
-          applyEmissive(group, '#F43F5E', 0.55);
-        } else if (info.zone === 'caution') {
-          applyEmissive(group, '#F59E0B', 0.24);
-        } else {
-          applyEmissive(group, '#000000', 0.0);
-        }
-      }
-    });
+    // Displaced spleen medial-anterior shift (-X, +Z) toward lateral fundus
+    spleenGroup.position.set(-spleenMedialShiftMm, 0, spleenMedialShiftMm * 0.45);
+
+    root.updateMatrixWorld(true);
   };
 
   const dispose = () => {
@@ -775,7 +833,8 @@ export function buildProceduralUpperAbdomen(
     root,
     organGroups,
     setLiverEnlargement,
-    updateOrganRiskVisuals,
+    applyCohortModifiers,
+    updateAblationBandColors,
     dispose,
   };
 }
