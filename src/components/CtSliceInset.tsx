@@ -26,8 +26,8 @@ export const CtSliceInset: React.FC<CtSliceInsetProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    // Diagnostic dark radiology CT backdrop (standard radiological contrast)
-    ctx.fillStyle = '#070B12';
+    // Diagnostic dark radiology CT backdrop matching Graphite canvas
+    ctx.fillStyle = '#101215';
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
     // Subtle CT calibration reticle grid (20 mm spacing)
@@ -38,7 +38,7 @@ export const CtSliceInset: React.FC<CtSliceInsetProps> = ({
     const toPxX = (u: number) => CANVAS_W * 0.5 + (u - centerU) / mmPerPx;
     const toPxY = (v: number) => CANVAS_H * 0.5 - (v - centerV) / mmPerPx;
 
-    ctx.strokeStyle = 'rgba(30, 41, 59, 0.55)';
+    ctx.strokeStyle = 'rgba(236, 238, 242, 0.08)';
     ctx.lineWidth = 0.75;
     for (let u = -80; u <= 240; u += 20) {
       const x = toPxX(u);
@@ -207,7 +207,7 @@ export const CtSliceInset: React.FC<CtSliceInsetProps> = ({
         : `Sagittal CT · X=${frame.positionMm.toFixed(0)} mm`;
 
   return (
-    <div className="absolute top-3 right-3 z-20 bg-surface border border-border rounded-md shadow-lg overflow-hidden w-[274px]">
+    <div className="absolute top-3 right-3 z-20 bg-surface border border-border rounded-[10px] shadow-lg overflow-hidden w-[274px]">
       <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-border bg-surface-secondary">
         <span className="font-mono text-[11px] font-medium text-accent tabular-nums">
           {axisLabel}

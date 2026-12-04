@@ -337,8 +337,8 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
 
     // 2. Scene, Fog & Custom Atelier Studio PMREM Environment
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#0B0F17');
-    scene.fog = new THREE.FogExp2('#0B0F17', 0.00072);
+    scene.background = new THREE.Color('#101215');
+    scene.fog = new THREE.FogExp2('#101215', 0.00072);
 
     const envTarget = createAtelierStudioEnvironment(renderer);
     scene.environment = envTarget.texture;
@@ -1032,73 +1032,73 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
 
         const accentColor = isDark
           ? r.zone === 'danger'
-            ? '#F43F5E'
+            ? '#DC4C58'
             : r.zone === 'caution'
-              ? '#F59E0B'
+              ? '#D68C2B'
               : r.zone === 'target_ablated'
-                ? '#38BDF8'
+                ? '#329FB5'
                 : r.zone === 'target_cooling'
-                  ? '#7DD3FC'
+                  ? '#5AB4C8'
                   : r.category === 'target_nerve'
-                    ? '#FACC15'
-                    : '#94A3B8'
+                    ? '#D6AD3A'
+                    : '#8A909C'
           : r.zone === 'danger'
-            ? '#DC2626'
-            : r.zone === 'caution'
-              ? '#D97706'
-              : r.zone === 'target_ablated'
-                ? '#0284C7'
-                : r.zone === 'target_cooling'
-                  ? '#0EA5E9'
-                  : r.category === 'target_nerve'
-                    ? '#CA8A04'
-                    : '#64748B';
-
-        const borderColor = isDark
-          ? isSelected
-            ? '#7DD3FC'
-            : r.zone === 'danger'
-              ? 'rgba(244, 63, 94, 0.72)'
-              : r.zone === 'caution'
-                ? 'rgba(245, 158, 11, 0.68)'
-                : r.zone === 'target_ablated'
-                  ? 'rgba(56, 189, 248, 0.72)'
-                  : 'rgba(71, 85, 105, 0.72)'
-          : isSelected
-            ? '#0284C7'
-            : r.zone === 'danger'
-              ? '#DC2626'
-              : r.zone === 'caution'
-                ? '#D97706'
-                : r.zone === 'target_ablated'
-                  ? '#0284C7'
-                  : '#CBD5E1';
-
-        const textColor = isDark
-          ? r.zone === 'danger'
-            ? '#FECDD3'
-            : r.zone === 'caution'
-              ? '#FDE68A'
-              : r.zone === 'target_ablated'
-                ? '#BAE6FD'
-                : '#E2E8F0'
-          : r.zone === 'danger'
-            ? '#B91C1C'
+            ? '#C82836'
             : r.zone === 'caution'
               ? '#B45309'
               : r.zone === 'target_ablated'
-                ? '#0369A1'
-                : '#0F172A';
+                ? '#0E7490'
+                : r.zone === 'target_cooling'
+                  ? '#198CA8'
+                  : r.category === 'target_nerve'
+                    ? '#B58914'
+                    : '#5E6470';
+
+        const borderColor = isDark
+          ? isSelected
+            ? '#329FB5'
+            : r.zone === 'danger'
+              ? 'rgba(220, 76, 88, 0.65)'
+              : r.zone === 'caution'
+                ? 'rgba(214, 140, 43, 0.62)'
+                : r.zone === 'target_ablated'
+                  ? 'rgba(50, 159, 181, 0.65)'
+                  : 'rgba(236, 238, 242, 0.16)'
+          : isSelected
+            ? '#0E7490'
+            : r.zone === 'danger'
+              ? 'rgba(200, 40, 54, 0.65)'
+              : r.zone === 'caution'
+                ? 'rgba(180, 83, 9, 0.6)'
+                : r.zone === 'target_ablated'
+                  ? 'rgba(14, 116, 144, 0.65)'
+                  : 'rgba(20, 23, 28, 0.18)';
+
+        const textColor = isDark
+          ? r.zone === 'danger'
+            ? '#F6B8BD'
+            : r.zone === 'caution'
+              ? '#F3D299'
+              : r.zone === 'target_ablated'
+                ? '#B4E0E8'
+                : '#ECEEF2'
+          : r.zone === 'danger'
+            ? '#A61B26'
+            : r.zone === 'caution'
+              ? '#92400E'
+              : r.zone === 'target_ablated'
+                ? '#0E7490'
+                : '#14171C';
 
         entry.pin.style.backgroundColor = isDark
-          ? 'rgba(11, 15, 23, 0.88)'
+          ? 'rgba(22, 24, 29, 0.90)'
           : 'rgba(255, 255, 255, 0.94)';
         entry.pin.style.borderColor = accentColor;
         entry.pin.style.boxShadow = isSelected
-          ? `0 0 10px ${accentColor}`
+          ? `0 0 8px ${accentColor}`
           : isDark
-            ? '0 0 6px rgba(15, 23, 42, 0.8)'
-            : '0 1px 4px rgba(15, 23, 42, 0.18)';
+            ? '0 1px 4px rgba(0, 0, 0, 0.6)'
+            : '0 1px 4px rgba(20, 23, 28, 0.16)';
         entry.dot.style.backgroundColor = accentColor;
         entry.pin.style.transform = `translate3d(${Math.round(sx - 7)}px, ${Math.round(sy - 7)}px, 0) scale(${isSelected ? 1.25 : 1})`;
         entry.pin.style.opacity = '1';
@@ -1106,12 +1106,12 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
 
         entry.pill.style.backgroundColor = isDark
           ? isSelected
-            ? 'rgba(17, 23, 35, 0.94)'
-            : 'rgba(11, 15, 23, 0.86)'
-          : 'rgba(255, 255, 255, 0.94)';
+            ? 'rgba(29, 32, 38, 0.95)'
+            : 'rgba(22, 24, 29, 0.90)'
+          : 'rgba(255, 255, 255, 0.95)';
         entry.pill.style.boxShadow = isDark
-          ? '0 2px 8px rgba(0, 0, 0, 0.42)'
-          : '0 2px 8px rgba(15, 23, 42, 0.1)';
+          ? '0 2px 8px rgba(0, 0, 0, 0.45)'
+          : '0 2px 8px rgba(20, 23, 28, 0.08)';
         entry.pill.style.borderColor = borderColor;
         entry.pill.style.color = textColor;
         entry.pill.style.fontWeight = isSelected || r.zone === 'danger' ? '600' : '500';
@@ -1309,27 +1309,27 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     // 14. Imperative Sync Helpers
     const syncTheme = (mode: ThemeMode) => {
       const isDark = mode === 'dark';
-      const bgHex = isDark ? '#0B0F17' : '#EBF0F6';
+      const bgHex = isDark ? '#101215' : '#F3F4F6';
       scene.background = new THREE.Color(bgHex);
       scene.fog = new THREE.FogExp2(bgHex, isDark ? 0.00072 : 0.00045);
       renderer.toneMappingExposure = isDark ? 1.12 : 1.04;
 
       if (isDark) {
-        hemiLight.color.set('#C8E0FF');
-        hemiLight.groundColor.set('#141D2E');
+        hemiLight.color.set('#D2E2F4');
+        hemiLight.groundColor.set('#181A1F');
         hemiLight.intensity = 0.68;
         keyLight.color.set('#FFF5EB');
         keyLight.intensity = 1.85;
         rimLight.color.set('#7DD3FC');
-        rimLight.intensity = 1.22;
+        rimLight.intensity = 1.18;
         warmKicker.color.set('#FDA4AF');
         warmKicker.intensity = 0.56;
-        underFill.color.set('#94A3B8');
+        underFill.color.set('#9CA3AF');
         underFill.intensity = 0.38;
-        sliceFrameMat.color.set('#38BDF8');
+        sliceFrameMat.color.set('#329FB5');
       } else {
-        hemiLight.color.set('#F8FAFC');
-        hemiLight.groundColor.set('#CBD5E1');
+        hemiLight.color.set('#FAFAFA');
+        hemiLight.groundColor.set('#D1D5DB');
         hemiLight.intensity = 0.96;
         keyLight.color.set('#FFF7ED');
         keyLight.intensity = 1.58;
@@ -1337,9 +1337,9 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         rimLight.intensity = 0.72;
         warmKicker.color.set('#FBCFE8');
         warmKicker.intensity = 0.32;
-        underFill.color.set('#E2E8F0');
+        underFill.color.set('#E5E7EB');
         underFill.intensity = 0.44;
-        sliceFrameMat.color.set('#0284C7');
+        sliceFrameMat.color.set('#0E7490');
       }
 
       stagePlinth.setTheme(isDark);

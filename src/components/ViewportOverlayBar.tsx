@@ -29,6 +29,7 @@ export const ViewportOverlayBar: React.FC<ViewportOverlayBarProps> = ({
       active: showHeatmap,
       onClick: onToggleHeatmap,
       icon: Flame,
+      dotClass: 'bg-danger',
     },
     {
       id: 'calipers',
@@ -36,6 +37,7 @@ export const ViewportOverlayBar: React.FC<ViewportOverlayBarProps> = ({
       active: showCalipers,
       onClick: onToggleCalipers,
       icon: Ruler,
+      dotClass: 'bg-accent',
     },
     {
       id: 'labels',
@@ -43,6 +45,7 @@ export const ViewportOverlayBar: React.FC<ViewportOverlayBarProps> = ({
       active: showLabels,
       onClick: onToggleLabels,
       icon: Tag,
+      dotClass: 'bg-foreground/75',
     },
     {
       id: 'isotherms',
@@ -50,12 +53,13 @@ export const ViewportOverlayBar: React.FC<ViewportOverlayBarProps> = ({
       active: showIsotherms,
       onClick: onToggleIsotherms,
       icon: Layers,
+      dotClass: 'bg-accent',
     },
   ];
 
   return (
-    <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 px-2.5 py-1.5 rounded-md bg-surface border border-border shadow-md">
-      {/* 4 Viewport Layer Toggles */}
+    <div className="pointer-events-auto max-w-full flex flex-col 2xl:flex-row items-center justify-center gap-1.5 2xl:gap-2 p-1 rounded-[10px] bg-surface/95 backdrop-blur-md border border-border shadow-md">
+      {/* 4 Quiet-Chrome Viewport Layer Toggles */}
       <div className="flex items-center gap-1">
         {toggles.map((item) => {
           const Icon = item.icon;
@@ -65,14 +69,19 @@ export const ViewportOverlayBar: React.FC<ViewportOverlayBarProps> = ({
               type="button"
               onClick={item.onClick}
               aria-pressed={item.active}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-[6px] text-xs font-medium border transition-[background-color,color,border-color] duration-150 cursor-pointer whitespace-nowrap ${
                 item.active
-                  ? 'bg-accent text-accent-foreground'
-                  : 'text-muted hover:text-foreground hover:bg-surface-secondary'
+                  ? 'bg-surface-tertiary text-foreground border-border shadow-xs'
+                  : 'bg-transparent text-muted border-transparent hover:text-foreground hover:bg-surface-secondary/70'
               }`}
             >
-              <Icon className="w-3.5 h-3.5" />
-              {item.label}
+              <span
+                className={`w-1.5 h-1.5 rounded-full transition-opacity ${
+                  item.active ? item.dotClass : 'bg-muted/40'
+                }`}
+              />
+              <Icon className="w-3.5 h-3.5 stroke-[1.75]" />
+              <span>{item.label}</span>
             </button>
           );
         })}
@@ -81,21 +90,21 @@ export const ViewportOverlayBar: React.FC<ViewportOverlayBarProps> = ({
       {/* Inline 3D Proximity Heatmap Scale Legend */}
       {showHeatmap && (
         <>
-          <div className="hidden sm:block h-4 w-px bg-border" />
+          <div className="hidden 2xl:block h-4 w-px bg-border" />
           <div
-            className="hidden sm:flex items-center gap-3 px-1 text-[11px] text-muted"
+            className="hidden sm:flex items-center gap-3 px-2 pb-0.5 2xl:pb-0 text-[11px] font-mono tabular-nums text-muted"
             aria-label="3D surface proximity heatmap legend"
           >
             <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-              <span className="w-2 h-2 rounded-xs bg-[#DC2626]" />
+              <span className="w-2 h-2 rounded-[2px] bg-danger" />
               <span>Danger ≤ 3 mm / 0°C</span>
             </span>
             <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-              <span className="w-2 h-2 rounded-xs bg-[#D97706]" />
+              <span className="w-2 h-2 rounded-[2px] bg-warning" />
               <span>Caution ≤ 12 mm</span>
             </span>
             <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-              <span className="w-2 h-2 rounded-xs bg-[#0284C7]" />
+              <span className="w-2 h-2 rounded-[2px] bg-accent" />
               <span>Target ≤ -20°C</span>
             </span>
           </div>

@@ -66,14 +66,11 @@ const CalibrationSliders: React.FC<{
             next[idx] = sliderNum(v);
             onChange({ ...calibration, offsetMm: next });
           }}
-          className="space-y-1"
         >
-          <div className="flex justify-between text-[10px] font-mono text-muted">
-            <Label className="text-[10px] text-muted">{label}</Label>
-            <span className="tabular-nums text-foreground">
-              {calibration.offsetMm[idx].toFixed(0)} mm
-            </span>
-          </div>
+          <Label className="text-[11px] font-mono text-muted">{label}</Label>
+          <Slider.Output className="text-[11px] font-mono tabular-nums text-foreground">
+            {() => `${calibration.offsetMm[idx].toFixed(0)} mm`}
+          </Slider.Output>
           <Slider.Track>
             <Slider.Fill />
             <Slider.Thumb />
@@ -86,14 +83,11 @@ const CalibrationSliders: React.FC<{
         step={0.05}
         value={calibration.scale}
         onChange={(v) => onChange({ ...calibration, scale: sliderNum(v) })}
-        className="space-y-1"
       >
-        <div className="flex justify-between text-[10px] font-mono text-muted">
-          <Label className="text-[10px] text-muted">Scale</Label>
-          <span className="tabular-nums text-foreground">
-            {calibration.scale.toFixed(2)}×
-          </span>
-        </div>
+        <Label className="text-[11px] font-mono text-muted">Scale</Label>
+        <Slider.Output className="text-[11px] font-mono tabular-nums text-foreground">
+          {() => `${calibration.scale.toFixed(2)}×`}
+        </Slider.Output>
         <Slider.Track>
           <Slider.Fill />
           <Slider.Thumb />

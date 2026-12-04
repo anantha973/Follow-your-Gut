@@ -488,32 +488,27 @@ export default function App() {
         {/* Center: 4 Clinical Camera View Presets */}
         <div className="hidden md:flex items-center justify-center min-w-0">
           <Tabs
+            className="clinical-tabs"
             selectedKey={cameraPreset}
             onSelectionChange={(key) =>
               handleSelectCameraPreset(String(key) as CameraPreset)
             }
           >
             <Tabs.ListContainer>
-              <Tabs.List
-                aria-label="3D clinical camera viewpoints"
-                className="bg-surface-secondary p-0.5 rounded-md border border-border"
-              >
-                <Tabs.Tab id="surgical" className="text-xs font-medium px-3 py-1">
+              <Tabs.List aria-label="3D clinical camera viewpoints">
+                <Tabs.Tab id="surgical">
                   3D Surgical
                   <Tabs.Indicator />
                 </Tabs.Tab>
-                <Tabs.Tab id="axial" className="text-xs font-medium px-3 py-1">
+                <Tabs.Tab id="axial">
                   Axial CT
                   <Tabs.Indicator />
                 </Tabs.Tab>
-                <Tabs.Tab id="coronal" className="text-xs font-medium px-3 py-1">
+                <Tabs.Tab id="coronal">
                   Coronal CT
                   <Tabs.Indicator />
                 </Tabs.Tab>
-                <Tabs.Tab
-                  id="endoluminal"
-                  className="text-xs font-medium px-3 py-1"
-                >
+                <Tabs.Tab id="endoluminal">
                   Endoluminal
                   <Tabs.Indicator />
                 </Tabs.Tab>
@@ -677,9 +672,9 @@ export default function App() {
         <Drawer.Content placement="left" className="max-w-[310px] w-full p-0">
           <Drawer.Dialog className="h-full flex flex-col bg-surface text-foreground p-0">
             <Drawer.CloseTrigger />
-            <Drawer.Header className="px-3.5 py-2.5 border-b border-border">
-              <Drawer.Heading className="text-xs font-semibold uppercase tracking-wider text-muted">
-                Procedure Controls
+            <Drawer.Header className="px-4 py-3 border-b border-border">
+              <Drawer.Heading className="text-xs font-semibold text-foreground">
+                Procedure controls
               </Drawer.Heading>
             </Drawer.Header>
             <Drawer.Body className="flex-1 min-h-0 p-0 overflow-hidden">
@@ -696,9 +691,9 @@ export default function App() {
         <Drawer.Content placement="right" className="max-w-[348px] w-full p-0">
           <Drawer.Dialog className="h-full flex flex-col bg-surface text-foreground p-0">
             <Drawer.CloseTrigger />
-            <Drawer.Header className="px-3.5 py-2.5 border-b border-border">
-              <Drawer.Heading className="text-xs font-semibold uppercase tracking-wider text-muted">
-                Clinical Measurements
+            <Drawer.Header className="px-4 py-3 border-b border-border">
+              <Drawer.Heading className="text-xs font-semibold text-foreground">
+                Clinical measurements
               </Drawer.Heading>
             </Drawer.Header>
             <Drawer.Body className="flex-1 min-h-0 p-0 overflow-hidden">

@@ -74,7 +74,7 @@ export const ClinicalReportModal: React.FC<ClinicalReportModalProps> = ({
             {/* Deterministic Key Metrics */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3 rounded-md border border-border bg-surface-secondary">
               <div>
-                <div className="text-[10px] uppercase tracking-wider text-muted">
+                <div className="text-[11px] font-medium text-muted">
                   Balloon
                 </div>
                 <div className="font-mono text-xs font-semibold tabular-nums text-foreground mt-0.5">
@@ -86,8 +86,8 @@ export const ClinicalReportModal: React.FC<ClinicalReportModalProps> = ({
                 </div>
               </div>
               <div>
-                <div className="text-[10px] uppercase tracking-wider text-muted">
-                  Lumen Margin
+                <div className="text-[11px] font-medium text-muted">
+                  Lumen margin
                 </div>
                 <div className="font-mono text-xs font-semibold tabular-nums text-foreground mt-0.5">
                   {telemetry.targetMetrics.lumenMarginMm >= 0 ? '+' : ''}
@@ -98,8 +98,8 @@ export const ClinicalReportModal: React.FC<ClinicalReportModalProps> = ({
                 </div>
               </div>
               <div>
-                <div className="text-[10px] uppercase tracking-wider text-muted">
-                  Vagal Coverage
+                <div className="text-[11px] font-medium text-muted">
+                  Vagal coverage
                 </div>
                 <div className="font-mono text-xs font-semibold tabular-nums text-accent mt-0.5">
                   {telemetry.targetMetrics.vagalCoveragePct}%
@@ -109,8 +109,8 @@ export const ClinicalReportModal: React.FC<ClinicalReportModalProps> = ({
                 </div>
               </div>
               <div>
-                <div className="text-[10px] uppercase tracking-wider text-muted">
-                  Freeze / 0°C Front
+                <div className="text-[11px] font-medium text-muted">
+                  Freeze / 0°C front
                 </div>
                 <div className="font-mono text-xs font-semibold tabular-nums text-foreground mt-0.5">
                   {telemetry.catheter.freezeTimeSec} s
@@ -123,8 +123,8 @@ export const ClinicalReportModal: React.FC<ClinicalReportModalProps> = ({
 
             {/* Deterministic Clinical Assessment Summary */}
             <div className="space-y-1.5">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                Clinical Assessment Summary
+              <h3 className="text-xs font-semibold text-foreground">
+                Clinical assessment summary
               </h3>
               <ul className="space-y-1.5 text-xs leading-relaxed text-foreground">
                 {telemetry.summaryBullets.map((bullet, idx) => (
@@ -143,8 +143,8 @@ export const ClinicalReportModal: React.FC<ClinicalReportModalProps> = ({
             {/* Live Structured JSON Telemetry */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                  Structured Telemetry Payload
+                <h3 className="text-xs font-semibold text-foreground">
+                  Structured telemetry payload
                 </h3>
                 <span className="font-mono text-[10px] text-muted">
                   window.__BLIZZARD_TELEMETRY__

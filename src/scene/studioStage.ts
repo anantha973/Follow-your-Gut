@@ -58,13 +58,13 @@ function createPlinthDiscTexture(isDark: boolean): THREE.CanvasTexture {
     const cy = 256;
     const bgGrad = ctx.createRadialGradient(cx, cy, 12, cx, cy, 248);
     if (isDark) {
-      bgGrad.addColorStop(0, 'rgba(30, 48, 74, 0.42)');
-      bgGrad.addColorStop(0.48, 'rgba(17, 27, 44, 0.24)');
-      bgGrad.addColorStop(1, 'rgba(7, 11, 18, 0.0)');
+      bgGrad.addColorStop(0, 'rgba(38, 42, 50, 0.44)');
+      bgGrad.addColorStop(0.48, 'rgba(24, 26, 32, 0.24)');
+      bgGrad.addColorStop(1, 'rgba(16, 18, 21, 0.0)');
     } else {
-      bgGrad.addColorStop(0, 'rgba(203, 213, 225, 0.46)');
-      bgGrad.addColorStop(0.48, 'rgba(226, 232, 240, 0.24)');
-      bgGrad.addColorStop(1, 'rgba(235, 240, 246, 0.0)');
+      bgGrad.addColorStop(0, 'rgba(209, 213, 219, 0.48)');
+      bgGrad.addColorStop(0.48, 'rgba(229, 231, 235, 0.24)');
+      bgGrad.addColorStop(1, 'rgba(243, 244, 246, 0.0)');
     }
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, 512, 512);
@@ -73,11 +73,11 @@ function createPlinthDiscTexture(isDark: boolean): THREE.CanvasTexture {
     radii.forEach((r, idx) => {
       ctx.strokeStyle = isDark
         ? idx === 1
-          ? 'rgba(56, 189, 248, 0.14)'
-          : 'rgba(148, 163, 184, 0.10)'
+          ? 'rgba(50, 159, 181, 0.16)'
+          : 'rgba(236, 238, 242, 0.08)'
         : idx === 1
-          ? 'rgba(2, 132, 199, 0.18)'
-          : 'rgba(100, 116, 139, 0.14)';
+          ? 'rgba(14, 116, 144, 0.18)'
+          : 'rgba(20, 23, 28, 0.10)';
       ctx.lineWidth = idx === 1 ? 1.25 : 1;
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -144,8 +144,8 @@ export function createAtelierStagePlinth(enableShadows: boolean): {
     });
     return g;
   };
-  const darkGrid = createGrid(0x1e293b, 0x111827, 0.18);
-  const lightGrid = createGrid(0xcbd5e1, 0xdce3ec, 0.28);
+  const darkGrid = createGrid(0x282b33, 0x1b1e24, 0.22);
+  const lightGrid = createGrid(0xd1d5db, 0xe5e7eb, 0.34);
   group.add(darkGrid, lightGrid);
 
   const setTheme = (isDark: boolean) => {

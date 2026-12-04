@@ -26,10 +26,10 @@ export const ProcedureWalkthroughBar: React.FC<
   const total = PROCEDURE_WALKTHROUGH_STEPS.length;
 
   return (
-    <div className="pointer-events-auto w-full max-w-2xl bg-surface border border-border rounded-md px-3.5 py-2.5 shadow-lg">
+    <div className="pointer-events-auto w-full max-w-2xl bg-surface/95 backdrop-blur-md border border-border rounded-[10px] p-3 shadow-lg">
       <div className="flex flex-wrap items-center justify-between gap-2">
         {/* Step Selector 1..5 */}
-        <div className="flex items-center gap-1 overflow-x-auto">
+        <div className="flex items-center gap-1 p-0.5 rounded-[8px] bg-surface-secondary border border-border overflow-x-auto">
           {PROCEDURE_WALKTHROUGH_STEPS.map((s) => {
             const isActive = s.index === activeStepIndex;
             const isPast = s.index < activeStepIndex;
@@ -38,12 +38,12 @@ export const ProcedureWalkthroughBar: React.FC<
                 key={s.index}
                 type="button"
                 onClick={() => onSelectStep(s.index)}
-                className={`px-2 py-1 text-[11px] font-medium rounded transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
+                className={`h-6 px-2 text-[11px] font-medium rounded-[5px] transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
                   isActive
-                    ? 'bg-accent text-accent-foreground border-accent font-semibold'
+                    ? 'bg-surface text-foreground border-border shadow-xs font-semibold'
                     : isPast
-                      ? 'bg-accent/10 text-accent border-accent/30'
-                      : 'bg-surface-secondary text-muted border-border hover:text-foreground'
+                      ? 'bg-transparent text-accent border-transparent hover:bg-surface/60'
+                      : 'bg-transparent text-muted border-transparent hover:text-foreground'
                 }`}
               >
                 {s.shortTitle}
@@ -58,7 +58,7 @@ export const ProcedureWalkthroughBar: React.FC<
             size="sm"
             variant="outline"
             isIconOnly
-            className="h-7 w-7 min-w-0"
+            className="h-7 w-7 min-w-0 rounded-[6px]"
             isDisabled={activeStepIndex <= 0}
             onPress={() => onSelectStep(Math.max(0, activeStepIndex - 1))}
             aria-label="Previous step"
@@ -68,7 +68,7 @@ export const ProcedureWalkthroughBar: React.FC<
           <Button
             size="sm"
             variant="outline"
-            className="h-7 px-2.5 text-[11px]"
+            className="h-7 px-2.5 text-[11px] rounded-[6px]"
             onPress={() => onSelectStep((activeStepIndex + 1) % total)}
           >
             Next
@@ -77,7 +77,7 @@ export const ProcedureWalkthroughBar: React.FC<
           <Button
             size="sm"
             variant={autoPlay ? 'secondary' : 'primary'}
-            className="h-7 px-2.5 text-[11px]"
+            className="h-7 px-2.5 text-[11px] rounded-[6px]"
             onPress={onToggleAutoPlay}
           >
             {autoPlay ? (
@@ -94,7 +94,7 @@ export const ProcedureWalkthroughBar: React.FC<
             size="sm"
             variant="ghost"
             isIconOnly
-            className="h-7 w-7 min-w-0 text-muted hover:text-foreground"
+            className="h-7 w-7 min-w-0 rounded-[6px] text-muted hover:text-foreground"
             onPress={onClose}
             aria-label="Exit guided procedure mode"
           >
@@ -104,8 +104,8 @@ export const ProcedureWalkthroughBar: React.FC<
       </div>
 
       {/* Clinical Narration */}
-      <div className="mt-2 pt-1.5 border-t border-border flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 sm:gap-3 text-xs">
-        <span className="font-semibold text-accent whitespace-nowrap shrink-0">
+      <div className="mt-2.5 pt-2 border-t border-border flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 sm:gap-3 text-xs">
+        <span className="font-semibold text-foreground whitespace-nowrap shrink-0">
           {step.title}
         </span>
         <span className="text-muted text-[11px] leading-snug">
