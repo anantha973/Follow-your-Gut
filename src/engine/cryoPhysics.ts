@@ -72,62 +72,6 @@ export function getReferenceDepthTempC(depthMm: 0 | 2 | 4 | 6, timeSec: number):
 }
 
 /**
- * Returns the inflation-efficiency-scaled tissue temperatures (°C) at
- * 0 mm, 2 mm, 4 mm, and 6 mm outside the cryo-balloon surface.
- * Used as the 4D GPU uniform (`uDepthTempsC`) so the 3D thermal shader
- * matches the 2/4/6 mm empirical chart and CPU telemetry to < 0.01 °C.
- */
-export function getEffectiveDepthCurveTempsC(
-  timeSec: number,
-  inflationPct = 100,
-): [number, number, number, number] {
-  if (timeSec <= 0.1 || inflationPct < 15) {
-    return [BASELINE_TEMP_C, BASELINE_TEMP_C, BASELINE_TEMP_C, BASELINE_TEMP_C];
-  }
-
-  const contactEfficiency =
-    inflationPct >= 75 ? 1 : Math.max(0, (inflationPct - 15) / 60);
-
-  const scale = (raw: number) =>
-    BASELINE_TEMP_C - (BASELINE_TEMP_C - raw) * contactEfficiency;
-
-  return [
-    scale(evalCurve(CURVE_0MM, timeSec)),
-    scale(evalCurve(CURVE_2MM, timeSec)),
-    scale(evalCurve(CURVE_4MM, timeSec)),
-    scale(evalCurve(CURVE_6MM, timeSec)),
-  ];
-}
-
-/**
- * Evaluates tissue temperature (°C) from pre-scaled 0/2/4/6 mm anchor values.
- * Mirrors the exact piecewise + Hermite + exponential decay formula run in GLSL.
- */
-export function evaluateCryoFromDepthAnchors(
-  depthMm: number,
-  t0: number,
-  t2: number,
-  t4: number,
-  t6: number,
-): number {
-  const d = Math.max(0, depthMm);
-  if (d <= 2) {
-    return t0 + (t2 - t0) * (d / 2);
-  }
-  if (d <= 4) {
-    return t2 + (t4 - t2) * ((d - 2) / 2);
-  }
-  if (d <= 6) {
-    const u = (d - 4) / 2;
-    const s = u * u * (3 - 2 * u);
-    return t4 + (t6 - t4) * s;
-  }
-  const drop6 = BASELINE_TEMP_C - t6;
-  const decay = Math.exp(-Math.pow((d - 6) / 3.2, 1.28));
-  return BASELINE_TEMP_C - drop6 * decay;
-}
-
-/**
  * Evaluates tissue temperature (°C) at radial distance `depthMm` from the outer
  * balloon surface at `timeSec` (0..360 s) and `inflationPct` (0..100%).
  * Preserves exact empirical values at 2 mm, 4 mm, and 6 mm when fully inflated,
@@ -138,8 +82,39 @@ export function evaluateCryoTempC(
   timeSec: number,
   inflationPct = 100,
 ): number {
-  const [t0, t2, t4, t6] = getEffectiveDepthCurveTempsC(timeSec, inflationPct);
-  return evaluateCryoFromDepthAnchors(depthMm, t0, t2, t4, t6);
+  if (timeSec <= 0.1 || inflationPct < 15) return BASELINE_TEMP_C;
+
+  // Inflation contact efficiency: full contact above 75%, smoothly tapering below
+  const contactEfficiency =
+    inflationPct >= 75 ? 1 : Math.max(0, (inflationPct - 15) / 60);
+
+  const d = Math.max(0, depthMm);
+  const t0 = evalCurve(CURVE_0MM, timeSec);
+  const t2 = evalCurve(CURVE_2MM, timeSec);
+  const t4 = evalCurve(CURVE_4MM, timeSec);
+  const t6 = evalCurve(CURVE_6MM, timeSec);
+
+  let rawTemp: number;
+  if (d <= 2) {
+    const u = d / 2;
+    rawTemp = t0 + (t2 - t0) * u;
+  } else if (d <= 4) {
+    const u = (d - 2) / 2;
+    rawTemp = t2 + (t4 - t2) * u;
+  } else if (d <= 6) {
+    // Smooth hermite-like transition capturing the steep drop-off between 4 mm and 6 mm
+    const u = (d - 4) / 2;
+    const s = u * u * (3 - 2 * u);
+    rawTemp = t4 + (t6 - t4) * s;
+  } else {
+    // Rapid exponential decay back toward body normothermia beyond 6 mm
+    // (sharp cryo-ablation cold boundary)
+    const drop6 = BASELINE_TEMP_C - t6;
+    const decay = Math.exp(-Math.pow((d - 6) / 3.2, 1.28));
+    rawTemp = BASELINE_TEMP_C - drop6 * decay;
+  }
+
+  return BASELINE_TEMP_C - (BASELINE_TEMP_C - rawTemp) * contactEfficiency;
 }
 
 /**

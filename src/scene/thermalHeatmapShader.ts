@@ -6,8 +6,6 @@ export interface ThermalHeatmapUniforms {
   uBalloonSemiAxes: { value: THREE.Vector3 };
   /** x = rNeg40C, y = rNeg20C, z = r0C (in mm outside balloon outer wall) */
   uIsoRadii: { value: THREE.Vector3 };
-  /** x = T(0mm), y = T(2mm), z = T(4mm), w = T(6mm) in degC (scaled by effective inflation) */
-  uDepthTempsC: { value: THREE.Vector4 };
   uCryoActive: { value: number };
   uFreezeProgress: { value: number };
   uWallBufferMm: { value: number };
@@ -22,7 +20,6 @@ export function createThermalHeatmapUniforms(): ThermalHeatmapUniforms {
     uBalloonInvMat4: { value: new THREE.Matrix4() },
     uBalloonSemiAxes: { value: new THREE.Vector3(20, 20, 20) },
     uIsoRadii: { value: new THREE.Vector3(0, 0, 0) },
-    uDepthTempsC: { value: new THREE.Vector4(34.5, 34.5, 34.5, 34.5) },
     uCryoActive: { value: 1 },
     uFreezeProgress: { value: 1 },
     uWallBufferMm: { value: 0 },
@@ -92,7 +89,6 @@ export function attachThermalHeatmapToMaterial(
     shader.uniforms.uBalloonInvMat4 = sharedUniforms.uBalloonInvMat4;
     shader.uniforms.uBalloonSemiAxes = sharedUniforms.uBalloonSemiAxes;
     shader.uniforms.uIsoRadii = sharedUniforms.uIsoRadii;
-    shader.uniforms.uDepthTempsC = sharedUniforms.uDepthTempsC;
     shader.uniforms.uCryoActive = sharedUniforms.uCryoActive;
     shader.uniforms.uFreezeProgress = sharedUniforms.uFreezeProgress;
     shader.uniforms.uWallBufferMm = sharedUniforms.uWallBufferMm;
@@ -136,7 +132,6 @@ export function attachThermalHeatmapToMaterial(
       uniform mat4 uBalloonInvMat4;
       uniform vec3 uBalloonSemiAxes;
       uniform vec3 uIsoRadii;
-      uniform vec4 uDepthTempsC;
       uniform float uCryoActive;
       uniform float uFreezeProgress;
       uniform float uWallBufferMm;
@@ -317,49 +312,6 @@ export function attachThermalHeatmapToMaterial(
         vec3 surfPt = (a * a * p) / (lam + a * a);
         return length(p - surfPt);
       }
-
-      // Calibrated piecewise + Hermite + exponential decay equation mirroring cryoPhysics.ts
-      float evalCalibratedCryoTempC(float dEff) {
-        float d = max(0.0, dEff);
-        float baseT = 34.5;
-        if (d <= 2.0) {
-          return mix(uDepthTempsC.x, uDepthTempsC.y, d * 0.5);
-        }
-        if (d <= 4.0) {
-          return mix(uDepthTempsC.y, uDepthTempsC.z, (d - 2.0) * 0.5);
-        }
-        if (d <= 6.0) {
-          float u = (d - 4.0) * 0.5;
-          float s = u * u * (3.0 - 2.0 * u);
-          return mix(uDepthTempsC.z, uDepthTempsC.w, s);
-        }
-        float drop6 = max(0.0, baseT - uDepthTempsC.w);
-        float decay = exp(-pow(max(d - 6.0, 0.0001) / 3.2, 1.28));
-        return baseT - drop6 * decay;
-      }
-
-      // Continuous physician temperature scale matching ViewportOverlayBar colorbar
-      // (linear-space RGB values so ACESFilmic + sRGB output matches the hex legend)
-      vec3 thermalSpectrumColor(float tempC, out float tintStrength) {
-        vec3 cSlateTeal = vec3(0.055, 0.275, 0.480); // #428FB8 subtle conductive cooling
-        vec3 cTeal      = vec3(0.026, 0.660, 0.520); // #2DD4BF (+15 C)
-        vec3 cCyan      = vec3(0.004, 0.375, 0.810); // #0EA5E9 (0 C Iceball)
-        vec3 cAmber     = vec3(0.910, 0.340, 0.002); // #F59E0B (-20 C Kill)
-        vec3 cCrimson   = vec3(0.720, 0.018, 0.018); // #DC2626 (-45 C Core)
-
-        // Sensitive thermal camera response: detects down to ~0.08 C cooling drop
-        // on adjacent organs (12-18 mm) while locking 0 C / -20 C / -45 C to exact curve.
-        float dropC = max(0.0, 34.5 - tempC);
-        tintStrength = clamp(pow(clamp(dropC / 8.0, 0.0, 1.0), 0.36), 0.0, 1.0);
-        tintStrength *= smoothstep(0.03, 0.20, dropC);
-
-        vec3 col = cSlateTeal;
-        col = mix(col, cTeal,    smoothstep(32.0,  15.0, tempC));
-        col = mix(col, cCyan,    smoothstep(15.0,   0.0, tempC));
-        col = mix(col, cAmber,   smoothstep( 0.0, -20.0, tempC));
-        col = mix(col, cCrimson, smoothstep(-20.0, -45.0, tempC));
-        return col;
-      }
     `;
 
     let frag = shader.fragmentShader;
@@ -441,104 +393,64 @@ export function attachThermalHeatmapToMaterial(
         totalEmissiveRadiance += vec3(0.22, 0.74, 0.97) * rimBand * 0.55;
       }
 
-      // Thermal Imagery Mode: neutralize base albedo before lighting, then
-      // evaluate crisp 3D-shaded monochrome & thermal color post-lighting below.
-      if (uHeatmapEnabled > 0.5) {
-        float baseLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-        float desatAmt = uIsStomachWall > 0.5 ? 0.85 : 0.98;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(baseLuma), desatAmt);
-        totalEmissiveRadiance = vec3(dot(totalEmissiveRadiance, vec3(0.299, 0.587, 0.114)) * 0.35);
-      }
-
-      // Gastric & esophageal wall: white crystalline frost (natural mode) or
-      // translucent thermal-tinted wall opacity boost (Thermal mode).
-      if (uIsStomachWall > 0.5) {
+      // Timer-ramped expanding white crystalline frost spread across the gastric wall & cardia entrance
+      if (uIsStomachWall > 0.5 && uCryoActive > 0.01) {
         float dWall = blizzardEllipsoidDistMm(vThermalWorldPos);
-        float wallTempC = evalCalibratedCryoTempC(dWall);
-        if (uHeatmapEnabled > 0.5) {
-          float wallTint = 0.0;
-          thermalSpectrumColor(wallTempC, wallTint);
-          diffuseColor.a = clamp(diffuseColor.a + wallTint * 0.44, 0.0, 0.82);
-        } else if (uCryoActive > 0.01) {
-          float crystal = bioNoise3(vThermalWorldPos * 0.42) * 0.55 + bioNoise3(vThermalWorldPos * 1.18) * 0.45;
-          float frostRadius = 3.5 + uCryoActive * 7.5 + max(uIsoRadii.z, 0.0) * 1.45 + uFreezeProgress * 6.5;
-          float frostCore = (1.0 - smoothstep(0.0, max(3.6, frostRadius * 0.58), dWall)) * uCryoActive;
-          float frostHalo = (1.0 - smoothstep(0.8, frostRadius + crystal * 4.2, dWall)) * uCryoActive;
-          vec3 iceRim = vec3(0.74, 0.93, 1.0);
-          vec3 iceWhite = vec3(0.97, 0.99, 1.0);
-          vec3 frostCol = mix(iceRim, iceWhite, clamp(frostCore * 0.85 + crystal * 0.35, 0.0, 1.0));
-          float frostBlend = clamp(frostHalo * 0.82 + frostCore * 0.58, 0.0, 0.95);
-          diffuseColor.rgb = mix(diffuseColor.rgb, frostCol, frostBlend);
-          diffuseColor.a = clamp(diffuseColor.a + frostHalo * 0.42, 0.0, 0.88);
-          totalEmissiveRadiance += frostCol * (frostCore * 0.72 + frostHalo * 0.38);
-        }
+        float crystal = bioNoise3(vThermalWorldPos * 0.42) * 0.55 + bioNoise3(vThermalWorldPos * 1.18) * 0.45;
+        float frostRadius = 3.5 + uCryoActive * 7.5 + max(uIsoRadii.z, 0.0) * 1.45 + uFreezeProgress * 6.5;
+        float frostCore = (1.0 - smoothstep(0.0, max(3.6, frostRadius * 0.58), dWall)) * uCryoActive;
+        float frostHalo = (1.0 - smoothstep(0.8, frostRadius + crystal * 4.2, dWall)) * uCryoActive;
+        vec3 iceRim = vec3(0.74, 0.93, 1.0);
+        vec3 iceWhite = vec3(0.97, 0.99, 1.0);
+        vec3 frostCol = mix(iceRim, iceWhite, clamp(frostCore * 0.85 + crystal * 0.35, 0.0, 1.0));
+        float frostBlend = clamp(frostHalo * 0.84 + frostCore * 0.60, 0.0, 0.96);
+        diffuseColor.rgb = mix(diffuseColor.rgb, frostCol, frostBlend);
+        diffuseColor.a = clamp(diffuseColor.a + frostHalo * 0.44, 0.0, 0.90);
+        totalEmissiveRadiance += frostCol * (frostCore * 0.78 + frostHalo * 0.42);
       }
 
-      // Natural anatomy mode: bright ice-white frost on freezing vagus nerves & contact tissue
-      if (uHeatmapEnabled < 0.5 && uCryoActive > 0.01 && uApplyHeatmap > 0.5 && uIsStomachWall < 0.5) {
+      // Localized per-pixel thermal surface footprint + spreading white freeze front
+      if ((uHeatmapEnabled > 0.5 || uCryoActive > 0.01) && uApplyHeatmap > 0.5 && uIsStomachWall < 0.5) {
         float rawDist = blizzardEllipsoidDistMm(vThermalWorldPos);
         float dEff = uIsTargetNerve > 0.5 ? rawDist : max(0.0, rawDist + uWallBufferMm);
-        float tempC = evalCalibratedCryoTempC(dEff);
 
         if (uIsTargetNerve > 0.5) {
-          float ablateMix = smoothstep(-5.0, -22.0, tempC) * uCryoActive;
-          float coolMix = smoothstep(14.0, -2.0, tempC) * uCryoActive * 0.55;
+          // Therapeutic vagal frost/ablation footprint (bright ice-white frost inside -20 °C, frost-cyan to 0 °C)
+          float ablateRadius = max(uIsoRadii.y + 1.5, 4.5);
+          float coolRadius = max(uIsoRadii.z + 6.0, 11.5);
+          float ablateMix = (1.0 - smoothstep(ablateRadius * 0.55, ablateRadius + 2.4, dEff)) * uCryoActive;
+          float coolMix = (1.0 - smoothstep(ablateRadius * 0.8, coolRadius, dEff)) * uCryoActive * 0.68;
           vec3 cryoCyan = vec3(0.32, 0.88, 1.0);
           vec3 cryoWhite = vec3(0.96, 0.99, 1.0);
-          vec3 nerveFrost = mix(cryoCyan, cryoWhite, clamp(ablateMix * 0.78 + uFreezeProgress * 0.22, 0.0, 1.0));
-          diffuseColor.rgb = mix(diffuseColor.rgb, nerveFrost, clamp(ablateMix * 0.94 + coolMix * 0.48, 0.0, 0.96));
-          totalEmissiveRadiance += nerveFrost * (ablateMix * 0.92 + coolMix * 0.32);
+          vec3 nerveFrost = mix(cryoCyan, cryoWhite, clamp(ablateMix * 0.72 + uFreezeProgress * 0.25, 0.0, 1.0));
+          diffuseColor.rgb = mix(diffuseColor.rgb, nerveFrost, clamp(ablateMix * 0.95 + coolMix * 0.52, 0.0, 0.97));
+          totalEmissiveRadiance += nerveFrost * (ablateMix * 0.96 + coolMix * 0.36);
         } else {
+          // Spreading ice-white freeze glaze inside 0 °C iceball + optional Heatmap collateral risk overlay
+          float iceSpreadRadius = max(uIsoRadii.z + 2.2, 3.0) * uCryoActive;
           float crystal = bioNoise3(vThermalWorldPos * 0.48) * 0.5 + 0.5;
-          float whiteFrost = smoothstep(4.0, -8.0, tempC) * uCryoActive * (0.65 + 0.35 * crystal);
+          float whiteFrost = (1.0 - smoothstep(max(0.8, iceSpreadRadius * 0.35), iceSpreadRadius + crystal * 3.0, dEff)) * uCryoActive;
+
+          if (uHeatmapEnabled > 0.5) {
+            float dangerRadius = max(uIsoRadii.z * uCryoActive, 3.2);
+            float cautionRadius = max(dangerRadius + 8.5, 13.5);
+            float dangerFactor = 1.0 - smoothstep(dangerRadius * 0.55, dangerRadius + 1.8, dEff);
+            float cautionFactor = (1.0 - smoothstep(dangerRadius * 0.8, cautionRadius, dEff)) * (0.45 + 0.55 * uCryoActive);
+
+            vec3 crimson = vec3(0.96, 0.22, 0.36);
+            vec3 amber = vec3(0.96, 0.62, 0.05);
+            vec3 heatColor = mix(amber, crimson, clamp(dangerFactor * 1.15, 0.0, 1.0));
+            float heatStrength = clamp(max(dangerFactor * 0.92, cautionFactor * 0.65), 0.0, 0.92);
+
+            diffuseColor.rgb = mix(diffuseColor.rgb, heatColor, heatStrength * 0.72);
+            totalEmissiveRadiance += heatColor * (dangerFactor * 0.52 + cautionFactor * 0.20);
+          }
+
           if (whiteFrost > 0.01) {
             vec3 frostIce = vec3(0.94, 0.98, 1.0);
-            diffuseColor.rgb = mix(diffuseColor.rgb, frostIce, whiteFrost * 0.72);
-            totalEmissiveRadiance += frostIce * (whiteFrost * 0.40);
+            diffuseColor.rgb = mix(diffuseColor.rgb, frostIce, whiteFrost * 0.76);
+            totalEmissiveRadiance += frostIce * (whiteFrost * 0.46);
           }
-        }
-      }
-      `,
-    );
-
-    // Post-lighting Thermal Imagery pass: strips colored rim/sheen tint from gray
-    // background organs while preserving 3D lighting luminance and surface curvature,
-    // then overlays the calibrated 2/4/6 mm temperature color spectrum across organs.
-    frag = frag.replace(
-      '#include <opaque_fragment>',
-      `
-      #include <opaque_fragment>
-      if (uHeatmapEnabled > 0.5) {
-        float litLuma = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
-        vec3 grayShaded = vec3(litLuma);
-
-        if (uApplyHeatmap > 0.5 || uIsStomachWall > 0.5) {
-          float rawDist = blizzardEllipsoidDistMm(vThermalWorldPos);
-          float dEff = (uIsTargetNerve > 0.5 || uIsStomachWall > 0.5)
-            ? rawDist
-            : max(0.0, rawDist + uWallBufferMm);
-          float tempC = evalCalibratedCryoTempC(dEff);
-
-          float tintStrength = 0.0;
-          vec3 thermCol = thermalSpectrumColor(tempC, tintStrength);
-
-          // Keep 3D PBR lighting depth in the colored thermal gradient + gentle cryo glow
-          float shadeWeight = clamp(litLuma * 1.15 + 0.38, 0.36, 1.25);
-          vec3 shadedThermal = thermCol * shadeWeight;
-
-          // Subtle icy-white frost crystalline highlight right at the lethal < -25 C core
-          if (uCryoActive > 0.02 && tempC < -22.0) {
-            float crystal = bioNoise3(vThermalWorldPos * 0.55) * 0.5 + 0.5;
-            float frostHighlight = smoothstep(-22.0, -48.0, tempC) * uCryoActive * (0.14 + 0.14 * crystal);
-            shadedThermal = mix(shadedThermal, vec3(0.96, 0.99, 1.0), frostHighlight);
-          }
-
-          float blendAmt = uIsStomachWall > 0.5
-            ? clamp(tintStrength * 0.88, 0.0, 0.90)
-            : clamp(tintStrength * 0.92, 0.0, 0.94);
-          gl_FragColor.rgb = mix(grayShaded, shadedThermal, blendAmt);
-        } else {
-          gl_FragColor.rgb = grayShaded;
         }
       }
       `,

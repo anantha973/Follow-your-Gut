@@ -19,10 +19,7 @@ import type {
   ThemeMode,
   VagalCoverageInfo,
 } from '../types/clinical';
-import {
-  computeIsothermRadiiMm,
-  getEffectiveDepthCurveTempsC,
-} from '../engine/cryoPhysics';
+import { computeIsothermRadiiMm } from '../engine/cryoPhysics';
 import {
   computeAllProximityReadings,
   computeVagalBandCoverage,
@@ -867,11 +864,6 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         isotherms.rNeg20C,
         isotherms.r0C,
       );
-      const [t0, t2, t4, t6] = getEffectiveDepthCurveTempsC(
-        c.freezeTimeSec,
-        effInfl,
-      );
-      heatmapUniforms.uDepthTempsC.value.set(t0, t2, t4, t6);
       heatmapUniforms.uCryoActive.value =
         effInfl >= 15 ? THREE.MathUtils.clamp(c.freezeTimeSec / 35, 0, 1) : 0;
       heatmapUniforms.uFreezeProgress.value =
