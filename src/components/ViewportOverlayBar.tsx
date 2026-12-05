@@ -1,5 +1,5 @@
 import React from 'react';
-import { Crosshair, Flame, Layers, Ruler, Tag } from 'lucide-react';
+import { Crosshair, Layers, Ruler, Tag, Thermometer } from 'lucide-react';
 
 interface ViewportOverlayBarProps {
   showHeatmap: boolean;
@@ -29,10 +29,10 @@ export const ViewportOverlayBar: React.FC<ViewportOverlayBarProps> = ({
   const toggles = [
     {
       id: 'heatmap',
-      label: 'Heatmap',
+      label: 'Thermal',
       active: showHeatmap,
       onClick: onToggleHeatmap,
-      icon: Flame,
+      icon: Thermometer,
       dotClass: 'bg-danger',
     },
     {
@@ -99,26 +99,44 @@ export const ViewportOverlayBar: React.FC<ViewportOverlayBarProps> = ({
         })}
       </div>
 
-      {/* Inline 3D Proximity Heatmap Scale Legend */}
+      {/* Inline Continuous Physician Thermal Scale Colorbar */}
       {showHeatmap && (
         <>
-          <div className="hidden 2xl:block h-4 w-px bg-border" />
+          <div className="hidden 2xl:block h-5 w-px bg-border" />
           <div
-            className="hidden sm:flex items-center gap-3 px-2 pb-0.5 2xl:pb-0 text-[11px] font-mono tabular-nums text-muted"
-            aria-label="3D surface proximity heatmap legend"
+            className="hidden sm:flex items-center gap-2.5 px-2 pb-0.5 2xl:pb-0"
+            aria-label="3D tissue temperature scale from -45 degrees Celsius to +34.5 degrees Celsius"
           >
-            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-              <span className="w-2 h-2 rounded-[2px] bg-danger" />
-              <span>Danger ≤ 3 mm / 0°C</span>
-            </span>
-            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-              <span className="w-2 h-2 rounded-[2px] bg-warning" />
-              <span>Caution ≤ 12 mm</span>
-            </span>
-            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-              <span className="w-2 h-2 rounded-[2px] bg-accent" />
-              <span>Target ≤ -20°C</span>
-            </span>
+            <div className="flex flex-col gap-0.5 min-w-[216px]">
+              <div
+                className="h-2 w-full rounded-full border border-border/70"
+                style={{
+                  background:
+                    'linear-gradient(to right, #DC2626 0%, #F59E0B 28%, #0EA5E9 52%, #2DD4BF 70%, #428FB8 86%, #94A3B8 100%)',
+                }}
+              />
+              <div className="flex items-center justify-between text-[9.5px] font-mono tabular-nums text-muted leading-none">
+                <span className="text-danger font-semibold">-45°C</span>
+                <span className="text-warning font-medium">-20°C</span>
+                <span className="text-accent font-medium">0°C</span>
+                <span>+25°C</span>
+                <span>34.5°C</span>
+              </div>
+            </div>
+            <div className="hidden xl:flex items-center gap-2 text-[10px] text-muted whitespace-nowrap">
+              <span className="inline-flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-danger" />
+                Kill ≤-20°C
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-accent" />
+                Ice 0°C
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+                Body
+              </span>
+            </div>
           </div>
         </>
       )}
