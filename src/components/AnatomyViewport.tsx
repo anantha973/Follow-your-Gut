@@ -1091,9 +1091,9 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         if (sx < 14 || sx > w - 14 || sy < 16 || sy > h - 84) continue;
 
         const shortName = ctrls[r.id]?.shortLabel ?? r.label;
-        const labelStr = `${shortName} · ${r.distanceMm.toFixed(1)} mm`;
+        const labelStr = `${shortName} · ${r.distanceMm.toFixed(1)} mm · ${r.estimatedTempC.toFixed(1)}°C`;
         const side = sx < balloonSx - 8 ? -1 : 1;
-        const pillW = Math.min(188, Math.max(106, labelStr.length * 6.8 + 26));
+        const pillW = Math.min(268, Math.max(124, labelStr.length * 6.6 + 34));
         const pillH = 24;
         const rawPx = sx + side * (pillW * 0.5 + 22);
         const px = THREE.MathUtils.clamp(rawPx, 16 + pillW * 0.5, w - 16 - pillW * 0.5);

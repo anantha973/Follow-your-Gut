@@ -51,6 +51,13 @@ function getZoneDisplay(zone: RiskZone): ZoneDisplay {
   }
 }
 
+function getTempTextClass(tempC: number): string {
+  if (tempC <= -20) return 'text-accent font-semibold';
+  if (tempC <= 0) return 'text-accent';
+  if (tempC <= 22) return 'text-warning';
+  return 'text-muted';
+}
+
 export const RightInsightsRail: React.FC<RightInsightsRailProps> = ({
   readings,
   organControls,
@@ -185,6 +192,15 @@ export const RightInsightsRail: React.FC<RightInsightsRailProps> = ({
                   closestOffTarget.label
                 : 'No data'}
             </div>
+            {closestOffTarget && (
+              <div
+                className={`font-mono text-[10px] tabular-nums ${getTempTextClass(
+                  closestOffTarget.estimatedTempC,
+                )}`}
+              >
+                {closestOffTarget.estimatedTempC.toFixed(1)}°C
+              </div>
+            )}
           </div>
 
           <div className="pl-2.5">
@@ -224,13 +240,12 @@ export const RightInsightsRail: React.FC<RightInsightsRailProps> = ({
       </div>
 
       {/* Primary Focal Area: Surface-to-Surface Distance Table */}
-      <div className="flex-1 overflow-y-auto clinical-scroll px-4 py-3 space-y-3.5">
-        <div className="flex items-center justify-between text-[11px] font-medium text-muted px-1">
+      <div className="flex-1 overflow-y-auto clinical-scroll px-3.5 py-3 space-y-3.5">
+        <div className="grid grid-cols-[minmax(0,1fr)_56px_50px_64px] items-center gap-1.5 text-[11px] font-medium text-muted px-[11px]">
           <span>Structure</span>
-          <span className="flex items-center gap-4">
-            <span>Clearance</span>
-            <span className="w-[64px] text-right">Status</span>
-          </span>
+          <span className="text-right">Dist.</span>
+          <span className="text-right">Temp</span>
+          <span className="text-right">Status</span>
         </div>
 
         {groups.length === 0 ? (
@@ -258,36 +273,38 @@ export const RightInsightsRail: React.FC<RightInsightsRailProps> = ({
                       onClick={() =>
                         onSelectOrgan(isSelected ? null : reading.id)
                       }
-                      className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-left transition-colors cursor-pointer ${
+                      className={`w-full grid grid-cols-[minmax(0,1fr)_56px_50px_64px] items-center gap-1.5 px-2.5 py-2 text-left transition-colors cursor-pointer ${
                         isSelected
                           ? 'bg-surface-secondary ring-1 ring-inset ring-accent/45'
                           : 'hover:bg-surface-secondary/60'
                       }`}
                     >
-                      <div className="min-w-0 flex-1">
+                      <div className="min-w-0">
                         <div className="text-xs font-medium text-foreground truncate">
                           {shortName}
                         </div>
-                        {(freezeTimeSec > 0 || isVessel) && (
-                          <div className="font-mono text-[10px] tabular-nums text-muted">
-                            {isVessel ? 'Vessel · ' : ''}
-                            {freezeTimeSec > 0
-                              ? `Est. ${reading.estimatedTempC.toFixed(1)}°C`
-                              : ''}
+                        {isVessel && (
+                          <div className="font-mono text-[10px] text-muted">
+                            Vessel
                           </div>
                         )}
                       </div>
 
-                      <div className="flex items-center gap-3 shrink-0">
-                        <span className="font-mono text-xs font-semibold tabular-nums text-foreground w-[54px] text-right">
-                          {reading.distanceMm.toFixed(1)} mm
-                        </span>
-                        <span
-                          className={`text-[11px] font-medium whitespace-nowrap w-[64px] text-right ${zone.textClass}`}
-                        >
-                          {zone.glyph} {zone.label}
-                        </span>
-                      </div>
+                      <span className="font-mono text-xs font-semibold tabular-nums whitespace-nowrap text-foreground text-right">
+                        {reading.distanceMm.toFixed(1)} mm
+                      </span>
+                      <span
+                        className={`font-mono text-[11px] tabular-nums whitespace-nowrap text-right ${getTempTextClass(
+                          reading.estimatedTempC,
+                        )}`}
+                      >
+                        {reading.estimatedTempC.toFixed(1)}°C
+                      </span>
+                      <span
+                        className={`text-[11px] font-medium whitespace-nowrap text-right ${zone.textClass}`}
+                      >
+                        {zone.glyph} {zone.label}
+                      </span>
                     </button>
                   );
                 })}
@@ -329,8 +346,12 @@ export const RightInsightsRail: React.FC<RightInsightsRailProps> = ({
                 </div>
               </div>
               <div>
-                <div className="text-[10px] text-muted">Est. temp</div>
-                <div className="font-mono font-medium tabular-nums text-foreground">
+                <div className="text-[10px] text-muted">Live temp</div>
+                <div
+                  className={`font-mono font-semibold tabular-nums ${getTempTextClass(
+                    selectedReading.estimatedTempC,
+                  )}`}
+                >
                   {selectedReading.estimatedTempC.toFixed(1)}°C
                 </div>
               </div>

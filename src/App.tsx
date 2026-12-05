@@ -89,8 +89,8 @@ export default function App() {
   const [slicePositionMm, setSlicePositionMm] = useState(142);
 
   const [showIsotherms, setShowIsotherms] = useState(false);
-  const [showHeatmap, setShowHeatmap] = useState(true);
-  const [showCalipers, setShowCalipers] = useState(true);
+  const [showHeatmap, setShowHeatmap] = useState(false);
+  const [showCalipers, setShowCalipers] = useState(false);
   const [showLabels, setShowLabels] = useState(false);
   const [showTargetGuide, setShowTargetGuide] = useState(true);
 
