@@ -19,6 +19,9 @@ import type {
   LumenContainmentInfo,
   OrganControlState,
   OrganId,
+  ProcedurePlayConfig,
+  ProcedurePlayPhase,
+  ProcedurePlayStatus,
   ProximityReading,
   SliceAxis,
   ThemeMode,
@@ -32,7 +35,10 @@ import {
   PROCEDURE_WALKTHROUGH_STEPS,
   sampleCatheterPoseOnPath,
 } from './engine/clinicalPresets';
-import { OPTIMAL_ANCHORED_PROGRESS } from './engine/endoscopicPhysics';
+import {
+  clampProgressForGejAnchorStopper,
+  OPTIMAL_ANCHORED_PROGRESS,
+} from './engine/endoscopicPhysics';
 import { computeIsothermRadiiMm } from './engine/cryoPhysics';
 import { buildTelemetrySnapshot } from './engine/telemetryBuilder';
 import {
@@ -108,15 +114,23 @@ export default function App() {
     anchorEffectiveInflationPct: INITIAL_CATHETER_STATE.anchorInflationPct,
     cryoEsophagusCapped: false,
     anchorEsophagusCapped: false,
+    anchorSeatedAtBoundary: true,
+    anchorPullbackBlocked: false,
     wallContactMm: 0,
     insertionDepthMm: 96,
     ablationLineAlignmentPct: 96,
   });
 
-  // Auto-Deploy / Retract endoscopic animation sequence
-  const [autoDeployPhase, setAutoDeployPhase] = useState<
-    'idle' | 'deploy' | 'retract'
-  >('idle');
+  // Configurable Play-button Endoscopic Choreography & Retract Sequence
+  const [playConfig, setPlayConfig] = useState<ProcedurePlayConfig>({
+    targetInsertionPct: 80,
+    targetAnchorPct: 65,
+    targetCryoPct: 100,
+    targetFreezeSec: 180,
+  });
+  const [playStatus, setPlayStatus] = useState<ProcedurePlayStatus>('idle');
+  const [playPhase, setPlayPhase] = useState<ProcedurePlayPhase>('idle');
+  const playElapsedRef = useRef(0);
   const retractStartRef = useRef({
     pathProgress: INITIAL_CATHETER_STATE.pathProgress,
     anchorInflationPct: INITIAL_CATHETER_STATE.anchorInflationPct,
@@ -186,7 +200,9 @@ export default function App() {
     const step =
       PROCEDURE_WALKTHROUGH_STEPS[idx] ?? PROCEDURE_WALKTHROUGH_STEPS[0];
     const cohort = PATIENT_COHORTS[step.cohortId];
-    setAutoDeployPhase('idle');
+    setPlayStatus('idle');
+    setPlayPhase('idle');
+    playElapsedRef.current = 0;
     setWalkthroughStep(step.index);
     setActiveCohortId(step.cohortId);
     setLiverEnlargement(cohort.liverEnlargement);
@@ -275,26 +291,52 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Smooth Auto-Deploy / Retract Endoscopic Choreography Loop
+  // Smooth Play-Button 5-Phase Endoscopic Choreography & Retract Sequence
   useEffect(() => {
-    if (autoDeployPhase === 'idle') return;
+    if (playStatus !== 'playing' || playPhase === 'idle') return;
     let rafId = 0;
-    const startTs = performance.now();
+    let lastTs = performance.now();
     const hiatalShift = activeCohort.hiatalShiftMm;
 
     const easeInOut = (t: number) =>
       t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
 
-    const tick = (now: number) => {
-      const elapsedSec = (now - startTs) / 1000;
+    const isRetract = playPhase === 'retract';
+    const targetProgress = Math.min(
+      Math.max(playConfig.targetInsertionPct / 100, 0.55),
+      1,
+    );
+    const targetAnchor = Math.min(Math.max(playConfig.targetAnchorPct, 0), 100);
+    const targetCryo = Math.min(Math.max(playConfig.targetCryoPct, 0), 100);
+    const targetFreeze = Math.min(Math.max(playConfig.targetFreezeSec, 30), 360);
+    // Advance slightly deeper past the GEJ so the anchor clears into the proximal stomach before inflating
+    const advanceProgress = Math.min(
+      Math.max(targetProgress + 0.055, 0.84),
+      0.94,
+    );
+    const clampedPullback = clampProgressForGejAnchorStopper(
+      advanceProgress,
+      targetProgress,
+      targetAnchor,
+      hiatalShift,
+    ).progress;
 
-      if (autoDeployPhase === 'deploy') {
-        // Phase 1 (0 -> 2.4s): Slide deflated catheter down esophagus to inner GEJ seat
-        // Phase 2 (2.4 -> 3.6s): Inflate proximal anchoring balloon 0 -> 100%
-        // Phase 3 (3.6 -> 5.2s): Inflate distal 40x24 mm oblate cryo-balloon 0 -> 100%
-        if (elapsedSec < 2.4) {
-          const u = easeInOut(Math.min(elapsedSec / 2.4, 1));
-          const progress = 0.06 + u * (OPTIMAL_ANCHORED_PROGRESS - 0.06);
+    const tick = (now: number) => {
+      const dtSec = Math.min((now - lastTs) / 1000, 0.1);
+      lastTs = now;
+      playElapsedRef.current += dtSec;
+      const elapsedSec = playElapsedRef.current;
+
+      if (!isRetract) {
+        // Phase 1 (0.0 -> 2.2 s): Deflated catheter enters esophagus into stomach entrance
+        // Phase 2 (2.2 -> 3.4 s): Anchor balloon inflates (default 65%)
+        // Phase 3 (3.4 -> 4.5 s): Catheter pulls back to target insertion depth & locks at GEJ
+        // Phase 4 (4.5 -> 6.1 s): Main oblate cryo-balloon inflates to target size (default 100%)
+        // Phase 5 (6.1 -> 14.0 s): Cryo-freezing spreads ice-white frost across surrounding tissue
+        if (elapsedSec < 2.2) {
+          setPlayPhase('enter');
+          const u = easeInOut(Math.min(elapsedSec / 2.2, 1));
+          const progress = 0.06 + u * (advanceProgress - 0.06);
           const pose = sampleCatheterPoseOnPath(progress, hiatalShift);
           setCatheter((prev) => ({
             ...prev,
@@ -306,52 +348,83 @@ export default function App() {
             freezeTimeSec: 0,
             isFreezing: false,
           }));
-        } else if (elapsedSec < 3.6) {
-          const u = easeInOut(Math.min((elapsedSec - 2.4) / 1.2, 1));
-          const pose = sampleCatheterPoseOnPath(
-            OPTIMAL_ANCHORED_PROGRESS,
-            hiatalShift,
-          );
+        } else if (elapsedSec < 3.4) {
+          setPlayPhase('inflate_anchor');
+          const u = easeInOut(Math.min((elapsedSec - 2.2) / 1.2, 1));
+          const pose = sampleCatheterPoseOnPath(advanceProgress, hiatalShift);
           setCatheter((prev) => ({
             ...prev,
-            pathProgress: OPTIMAL_ANCHORED_PROGRESS,
+            pathProgress: advanceProgress,
             positionMm: pose.positionMm,
             rotationDeg: pose.rotationDeg,
-            anchorInflationPct: Math.round(u * 100),
+            anchorInflationPct: Math.round(u * targetAnchor),
             inflationPct: 0,
+            freezeTimeSec: 0,
+            isFreezing: false,
           }));
-        } else if (elapsedSec < 5.2) {
-          const u = easeInOut(Math.min((elapsedSec - 3.6) / 1.6, 1));
-          const pose = sampleCatheterPoseOnPath(
-            OPTIMAL_ANCHORED_PROGRESS,
-            hiatalShift,
-          );
+        } else if (elapsedSec < 4.5) {
+          setPlayPhase('pullback_lock');
+          const u = easeInOut(Math.min((elapsedSec - 3.4) / 1.1, 1));
+          const progress =
+            advanceProgress + u * (clampedPullback - advanceProgress);
+          const pose = sampleCatheterPoseOnPath(progress, hiatalShift);
           setCatheter((prev) => ({
             ...prev,
-            pathProgress: OPTIMAL_ANCHORED_PROGRESS,
+            pathProgress: progress,
             positionMm: pose.positionMm,
             rotationDeg: pose.rotationDeg,
-            anchorInflationPct: 100,
-            inflationPct: Math.round(u * 100),
+            anchorInflationPct: Math.round(targetAnchor),
+            inflationPct: 0,
+            freezeTimeSec: 0,
+            isFreezing: false,
+          }));
+        } else if (elapsedSec < 6.1) {
+          setPlayPhase('inflate_cryo');
+          const u = easeInOut(Math.min((elapsedSec - 4.5) / 1.6, 1));
+          const pose = sampleCatheterPoseOnPath(clampedPullback, hiatalShift);
+          setCatheter((prev) => ({
+            ...prev,
+            pathProgress: clampedPullback,
+            positionMm: pose.positionMm,
+            rotationDeg: pose.rotationDeg,
+            anchorInflationPct: Math.round(targetAnchor),
+            inflationPct: Math.round(u * targetCryo),
+            freezeTimeSec: 0,
+            isFreezing: false,
+          }));
+        } else if (elapsedSec < 14.0) {
+          setPlayPhase('freeze');
+          const u = Math.min((elapsedSec - 6.1) / 7.9, 1);
+          const pose = sampleCatheterPoseOnPath(clampedPullback, hiatalShift);
+          setCatheter((prev) => ({
+            ...prev,
+            pathProgress: clampedPullback,
+            positionMm: pose.positionMm,
+            rotationDeg: pose.rotationDeg,
+            anchorInflationPct: Math.round(targetAnchor),
+            inflationPct: Math.round(targetCryo),
+            freezeTimeSec: Math.round(u * targetFreeze),
+            isFreezing: false,
           }));
         } else {
-          const pose = sampleCatheterPoseOnPath(
-            OPTIMAL_ANCHORED_PROGRESS,
-            hiatalShift,
-          );
+          const pose = sampleCatheterPoseOnPath(clampedPullback, hiatalShift);
           setCatheter((prev) => ({
             ...prev,
-            pathProgress: OPTIMAL_ANCHORED_PROGRESS,
+            pathProgress: clampedPullback,
             positionMm: pose.positionMm,
             rotationDeg: pose.rotationDeg,
-            anchorInflationPct: 100,
-            inflationPct: 100,
+            anchorInflationPct: Math.round(targetAnchor),
+            inflationPct: Math.round(targetCryo),
+            freezeTimeSec: targetFreeze,
+            isFreezing: false,
           }));
-          setAutoDeployPhase('idle');
+          setPlayStatus('idle');
+          setPlayPhase('idle');
+          playElapsedRef.current = 0;
           return;
         }
       } else {
-        // Retract sequence: deflate cryo -> deflate anchor -> withdraw smoothly into esophagus
+        // Retract sequence: stop freeze -> deflate cryo -> deflate anchor -> withdraw smoothly into esophagus
         const s = retractStartRef.current;
         if (elapsedSec < 1.0) {
           const u = easeInOut(Math.min(elapsedSec / 1.0, 1));
@@ -370,7 +443,7 @@ export default function App() {
           }));
         } else if (elapsedSec < 3.8) {
           const u = easeInOut(Math.min((elapsedSec - 1.8) / 2.0, 1));
-          const progress = s.pathProgress + u * (0.08 - s.pathProgress);
+          const progress = s.pathProgress + u * (0.06 - s.pathProgress);
           const pose = sampleCatheterPoseOnPath(progress, hiatalShift);
           setCatheter((prev) => ({
             ...prev,
@@ -381,16 +454,18 @@ export default function App() {
             inflationPct: 0,
           }));
         } else {
-          const pose = sampleCatheterPoseOnPath(0.08, hiatalShift);
+          const pose = sampleCatheterPoseOnPath(0.06, hiatalShift);
           setCatheter((prev) => ({
             ...prev,
-            pathProgress: 0.08,
+            pathProgress: 0.06,
             positionMm: pose.positionMm,
             rotationDeg: pose.rotationDeg,
             anchorInflationPct: 0,
             inflationPct: 0,
           }));
-          setAutoDeployPhase('idle');
+          setPlayStatus('idle');
+          setPlayPhase('idle');
+          playElapsedRef.current = 0;
           return;
         }
       }
@@ -400,40 +475,72 @@ export default function App() {
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [autoDeployPhase, activeCohort.hiatalShiftMm]);
+  }, [playStatus, playPhase, playConfig, activeCohort.hiatalShiftMm]);
 
-  const handleStartAutoDeploy = useCallback(() => {
+  const handlePlayProcedure = useCallback(() => {
     setWalkthroughAutoPlay(false);
     setShowTargetGuide(true);
-    setAutoDeployPhase('deploy');
-  }, []);
+    if (playStatus === 'paused' && playPhase !== 'idle' && playPhase !== 'retract') {
+      setPlayStatus('playing');
+      return;
+    }
+    const pose = sampleCatheterPoseOnPath(0.06, activeCohort.hiatalShiftMm);
+    playElapsedRef.current = 0;
+    setCatheter((prev) => ({
+      ...prev,
+      pathProgress: 0.06,
+      positionMm: pose.positionMm,
+      rotationDeg: pose.rotationDeg,
+      anchorInflationPct: 0,
+      inflationPct: 0,
+      freezeTimeSec: 0,
+      isFreezing: false,
+      gizmoMode: 'off',
+    }));
+    setPlayPhase('enter');
+    setPlayStatus('playing');
+  }, [playStatus, playPhase, activeCohort.hiatalShiftMm]);
+
+  const handlePauseProcedure = useCallback(() => {
+    if (playStatus === 'playing') {
+      setPlayStatus('paused');
+    }
+  }, [playStatus]);
 
   const handleRetractCatheter = useCallback(() => {
     setWalkthroughAutoPlay(false);
+    playElapsedRef.current = 0;
     retractStartRef.current = {
       pathProgress: catheter.pathProgress,
       anchorInflationPct: catheter.anchorInflationPct,
       inflationPct: catheter.inflationPct,
     };
-    setAutoDeployPhase('retract');
+    setPlayPhase('retract');
+    setPlayStatus('playing');
   }, [
     catheter.pathProgress,
     catheter.anchorInflationPct,
     catheter.inflationPct,
   ]);
 
-  const handleCancelAutoDeploy = useCallback(() => {
-    setAutoDeployPhase('idle');
+  const handleStopProcedure = useCallback(() => {
+    setPlayStatus('idle');
+    setPlayPhase('idle');
+    playElapsedRef.current = 0;
   }, []);
 
   const handleUpdateCatheter = useCallback((patch: Partial<CatheterState>) => {
-    setAutoDeployPhase('idle');
+    setPlayStatus('idle');
+    setPlayPhase('idle');
+    playElapsedRef.current = 0;
     setCatheter((prev) => ({ ...prev, ...patch }));
   }, []);
 
   const handleCatheterTransform = useCallback(
     (posMm: [number, number, number], rotDeg: [number, number, number]) => {
-      setAutoDeployPhase('idle');
+      setPlayStatus('idle');
+      setPlayPhase('idle');
+      playElapsedRef.current = 0;
       setCatheter((prev) => ({
         ...prev,
         positionMm: posMm,
@@ -445,18 +552,17 @@ export default function App() {
 
   const handlePathProgressChange = useCallback(
     (progress: number) => {
-      setAutoDeployPhase('idle');
+      setPlayStatus('idle');
+      setPlayPhase('idle');
+      playElapsedRef.current = 0;
       setCatheter((prev) => {
-        // Mechanical cardia anchor lock: inflated proximal anchor holds at inner GEJ
-        let effectiveProgress = progress;
-        const anchorMinProgress = OPTIMAL_ANCHORED_PROGRESS - 0.04;
-        if (
-          prev.anchorInflationPct >= 45 &&
-          prev.pathProgress >= anchorMinProgress - 0.04 &&
-          effectiveProgress < anchorMinProgress
-        ) {
-          effectiveProgress = anchorMinProgress;
-        }
+        // Bidirectional mechanical GEJ stopper lock: inflated anchor holds at stomach entrance
+        const { progress: effectiveProgress } = clampProgressForGejAnchorStopper(
+          prev.pathProgress,
+          progress,
+          prev.anchorInflationPct,
+          activeCohort.hiatalShiftMm,
+        );
         const pose = sampleCatheterPoseOnPath(
           effectiveProgress,
           activeCohort.hiatalShiftMm,
@@ -484,7 +590,9 @@ export default function App() {
 
   const handleSelectCohort = useCallback((cohortId: CohortId) => {
     const cohort = PATIENT_COHORTS[cohortId];
-    setAutoDeployPhase('idle');
+    setPlayStatus('idle');
+    setPlayPhase('idle');
+    playElapsedRef.current = 0;
     setActiveCohortId(cohortId);
     setLiverEnlargement(cohort.liverEnlargement);
     setCatheter((prev) => {
@@ -545,7 +653,9 @@ export default function App() {
 
   const handleApplyPreset = useCallback((preset: ClinicalPreset) => {
     setWalkthroughAutoPlay(false);
-    setAutoDeployPhase('idle');
+    setPlayStatus('idle');
+    setPlayPhase('idle');
+    playElapsedRef.current = 0;
     setCatheter((prev) => ({
       ...prev,
       ...preset.catheter,
@@ -629,10 +739,16 @@ export default function App() {
     <LeftControlRail
       catheter={catheter}
       physicsFeedback={physicsFeedback}
-      autoDeployPhase={autoDeployPhase}
-      onStartAutoDeploy={handleStartAutoDeploy}
+      playConfig={playConfig}
+      playStatus={playStatus}
+      playPhase={playPhase}
+      onUpdatePlayConfig={(patch) =>
+        setPlayConfig((prev) => ({ ...prev, ...patch }))
+      }
+      onPlayProcedure={handlePlayProcedure}
+      onPauseProcedure={handlePauseProcedure}
       onRetractCatheter={handleRetractCatheter}
-      onCancelAutoDeploy={handleCancelAutoDeploy}
+      onStopProcedure={handleStopProcedure}
       onUpdateCatheter={handleUpdateCatheter}
       onPathProgressChange={handlePathProgressChange}
       onApplyPreset={handleApplyPreset}

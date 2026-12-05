@@ -7,6 +7,7 @@ export interface ThermalHeatmapUniforms {
   /** x = rNeg40C, y = rNeg20C, z = r0C (in mm outside balloon outer wall) */
   uIsoRadii: { value: THREE.Vector3 };
   uCryoActive: { value: number };
+  uFreezeProgress: { value: number };
   uWallBufferMm: { value: number };
   uHeatmapEnabled: { value: number };
   uSliceActive: { value: number };
@@ -20,6 +21,7 @@ export function createThermalHeatmapUniforms(): ThermalHeatmapUniforms {
     uBalloonSemiAxes: { value: new THREE.Vector3(20, 20, 20) },
     uIsoRadii: { value: new THREE.Vector3(0, 0, 0) },
     uCryoActive: { value: 1 },
+    uFreezeProgress: { value: 1 },
     uWallBufferMm: { value: 0 },
     uHeatmapEnabled: { value: 1 },
     uSliceActive: { value: 0 },
@@ -88,6 +90,7 @@ export function attachThermalHeatmapToMaterial(
     shader.uniforms.uBalloonSemiAxes = sharedUniforms.uBalloonSemiAxes;
     shader.uniforms.uIsoRadii = sharedUniforms.uIsoRadii;
     shader.uniforms.uCryoActive = sharedUniforms.uCryoActive;
+    shader.uniforms.uFreezeProgress = sharedUniforms.uFreezeProgress;
     shader.uniforms.uWallBufferMm = sharedUniforms.uWallBufferMm;
     shader.uniforms.uHeatmapEnabled = sharedUniforms.uHeatmapEnabled;
     shader.uniforms.uSliceActive = sharedUniforms.uSliceActive;
@@ -130,6 +133,7 @@ export function attachThermalHeatmapToMaterial(
       uniform vec3 uBalloonSemiAxes;
       uniform vec3 uIsoRadii;
       uniform float uCryoActive;
+      uniform float uFreezeProgress;
       uniform float uWallBufferMm;
       uniform float uHeatmapEnabled;
       uniform float uSliceActive;
@@ -293,11 +297,20 @@ export function attachThermalHeatmapToMaterial(
 
       float blizzardEllipsoidDistMm(vec3 worldPos) {
         vec3 p = (uBalloonInvMat4 * vec4(worldPos, 1.0)).xyz;
-        vec3 r = max(uBalloonSemiAxes, vec3(0.5));
-        float k0 = length(p / r);
-        if (k0 <= 1.0) return 0.0;
-        float k1 = length(p / (r * r));
-        return max(0.0, k0 * (k0 - 1.0) / max(k1, 0.0001));
+        vec3 a = max(uBalloonSemiAxes, vec3(0.5));
+        float normR = dot(p / a, p / a);
+        if (normR <= 1.0) return 0.0;
+        float lo = 0.0;
+        float hi = max(length(p) * max(a.x, max(a.y, a.z)), 1.0);
+        for (int i = 0; i < 12; i++) {
+          float lam = 0.5 * (lo + hi);
+          vec3 q = (a * a * p) / (lam + a * a);
+          if (dot(q / a, q / a) > 1.0) lo = lam;
+          else hi = lam;
+        }
+        float lam = 0.5 * (lo + hi);
+        vec3 surfPt = (a * a * p) / (lam + a * a);
+        return length(p - surfPt);
       }
     `;
 
@@ -380,52 +393,64 @@ export function attachThermalHeatmapToMaterial(
         totalEmissiveRadiance += vec3(0.22, 0.74, 0.97) * rimBand * 0.55;
       }
 
-      // Timer-ramped cyan/ice-white frost glow on the real gastric wall near the cryo-balloon
+      // Timer-ramped expanding white crystalline frost spread across the gastric wall & cardia entrance
       if (uIsStomachWall > 0.5 && uCryoActive > 0.01) {
         float dWall = blizzardEllipsoidDistMm(vThermalWorldPos);
-        float crystal = bioNoise3(vThermalWorldPos * 0.45) * 0.55 + bioNoise3(vThermalWorldPos * 1.15) * 0.45;
-        float frostRadius = 4.5 + uCryoActive * 11.5;
-        float frostCore = (1.0 - smoothstep(0.0, max(3.2, frostRadius * 0.52), dWall)) * uCryoActive;
-        float frostHalo = (1.0 - smoothstep(1.0, frostRadius + crystal * 3.5, dWall)) * uCryoActive;
-        vec3 iceCyan = vec3(0.22, 0.78, 0.98);
-        vec3 iceWhite = vec3(0.88, 0.97, 1.0);
-        vec3 frostCol = mix(iceCyan, iceWhite, clamp(frostCore * 0.72 + crystal * 0.35, 0.0, 1.0));
-        float frostBlend = clamp(frostHalo * 0.75 + frostCore * 0.45, 0.0, 0.92);
+        float crystal = bioNoise3(vThermalWorldPos * 0.42) * 0.55 + bioNoise3(vThermalWorldPos * 1.18) * 0.45;
+        float frostRadius = 3.5 + uCryoActive * 7.5 + max(uIsoRadii.z, 0.0) * 1.45 + uFreezeProgress * 6.5;
+        float frostCore = (1.0 - smoothstep(0.0, max(3.6, frostRadius * 0.58), dWall)) * uCryoActive;
+        float frostHalo = (1.0 - smoothstep(0.8, frostRadius + crystal * 4.2, dWall)) * uCryoActive;
+        vec3 iceRim = vec3(0.74, 0.93, 1.0);
+        vec3 iceWhite = vec3(0.97, 0.99, 1.0);
+        vec3 frostCol = mix(iceRim, iceWhite, clamp(frostCore * 0.85 + crystal * 0.35, 0.0, 1.0));
+        float frostBlend = clamp(frostHalo * 0.84 + frostCore * 0.60, 0.0, 0.96);
         diffuseColor.rgb = mix(diffuseColor.rgb, frostCol, frostBlend);
-        diffuseColor.a = clamp(diffuseColor.a + frostHalo * 0.34, 0.0, 0.86);
-        totalEmissiveRadiance += frostCol * (frostCore * 0.72 + frostHalo * 0.34);
+        diffuseColor.a = clamp(diffuseColor.a + frostHalo * 0.44, 0.0, 0.90);
+        totalEmissiveRadiance += frostCol * (frostCore * 0.78 + frostHalo * 0.42);
       }
 
-      // Localized per-pixel thermal surface footprint
-      if (uHeatmapEnabled > 0.5 && uApplyHeatmap > 0.5 && uIsStomachWall < 0.5) {
+      // Localized per-pixel thermal surface footprint + spreading white freeze front
+      if ((uHeatmapEnabled > 0.5 || uCryoActive > 0.01) && uApplyHeatmap > 0.5 && uIsStomachWall < 0.5) {
         float rawDist = blizzardEllipsoidDistMm(vThermalWorldPos);
         float dEff = uIsTargetNerve > 0.5 ? rawDist : max(0.0, rawDist + uWallBufferMm);
 
         if (uIsTargetNerve > 0.5) {
-          // Therapeutic vagal frost/ablation footprint (crisp cyan-white frost inside -20 °C, soft ice-blue to 0 °C)
+          // Therapeutic vagal frost/ablation footprint (bright ice-white frost inside -20 °C, frost-cyan to 0 °C)
           float ablateRadius = max(uIsoRadii.y + 1.5, 4.5);
-          float coolRadius = max(uIsoRadii.z + 5.5, 11.0);
-          float ablateMix = (1.0 - smoothstep(ablateRadius * 0.55, ablateRadius + 2.2, dEff)) * uCryoActive;
-          float coolMix = (1.0 - smoothstep(ablateRadius * 0.8, coolRadius, dEff)) * uCryoActive * 0.62;
-          vec3 cryoCyan = vec3(0.20, 0.84, 1.0);
-          vec3 cryoIce = vec3(0.84, 0.96, 1.0);
-          vec3 nerveFrost = mix(cryoCyan, cryoIce, ablateMix * 0.55);
-          diffuseColor.rgb = mix(diffuseColor.rgb, nerveFrost, clamp(ablateMix * 0.90 + coolMix * 0.48, 0.0, 0.95));
-          totalEmissiveRadiance += nerveFrost * (ablateMix * 0.95 + coolMix * 0.32);
+          float coolRadius = max(uIsoRadii.z + 6.0, 11.5);
+          float ablateMix = (1.0 - smoothstep(ablateRadius * 0.55, ablateRadius + 2.4, dEff)) * uCryoActive;
+          float coolMix = (1.0 - smoothstep(ablateRadius * 0.8, coolRadius, dEff)) * uCryoActive * 0.68;
+          vec3 cryoCyan = vec3(0.32, 0.88, 1.0);
+          vec3 cryoWhite = vec3(0.96, 0.99, 1.0);
+          vec3 nerveFrost = mix(cryoCyan, cryoWhite, clamp(ablateMix * 0.72 + uFreezeProgress * 0.25, 0.0, 1.0));
+          diffuseColor.rgb = mix(diffuseColor.rgb, nerveFrost, clamp(ablateMix * 0.95 + coolMix * 0.52, 0.0, 0.97));
+          totalEmissiveRadiance += nerveFrost * (ablateMix * 0.96 + coolMix * 0.36);
         } else {
-          // Off-target collateral risk footprint: Crimson inside 0 °C iceball / < 3.5 mm -> Amber caution -> native tissue
-          float dangerRadius = max(uIsoRadii.z * uCryoActive, 3.2);
-          float cautionRadius = max(dangerRadius + 8.5, 13.5);
-          float dangerFactor = 1.0 - smoothstep(dangerRadius * 0.55, dangerRadius + 1.8, dEff);
-          float cautionFactor = (1.0 - smoothstep(dangerRadius * 0.8, cautionRadius, dEff)) * (0.45 + 0.55 * uCryoActive);
+          // Spreading ice-white freeze glaze inside 0 °C iceball + optional Heatmap collateral risk overlay
+          float iceSpreadRadius = max(uIsoRadii.z + 2.2, 3.0) * uCryoActive;
+          float crystal = bioNoise3(vThermalWorldPos * 0.48) * 0.5 + 0.5;
+          float whiteFrost = (1.0 - smoothstep(max(0.8, iceSpreadRadius * 0.35), iceSpreadRadius + crystal * 3.0, dEff)) * uCryoActive;
 
-          vec3 crimson = vec3(0.96, 0.22, 0.36);
-          vec3 amber = vec3(0.96, 0.62, 0.05);
-          vec3 heatColor = mix(amber, crimson, clamp(dangerFactor * 1.15, 0.0, 1.0));
-          float heatStrength = clamp(max(dangerFactor * 0.92, cautionFactor * 0.65), 0.0, 0.92);
+          if (uHeatmapEnabled > 0.5) {
+            float dangerRadius = max(uIsoRadii.z * uCryoActive, 3.2);
+            float cautionRadius = max(dangerRadius + 8.5, 13.5);
+            float dangerFactor = 1.0 - smoothstep(dangerRadius * 0.55, dangerRadius + 1.8, dEff);
+            float cautionFactor = (1.0 - smoothstep(dangerRadius * 0.8, cautionRadius, dEff)) * (0.45 + 0.55 * uCryoActive);
 
-          diffuseColor.rgb = mix(diffuseColor.rgb, heatColor, heatStrength * 0.78);
-          totalEmissiveRadiance += heatColor * (dangerFactor * 0.65 + cautionFactor * 0.22);
+            vec3 crimson = vec3(0.96, 0.22, 0.36);
+            vec3 amber = vec3(0.96, 0.62, 0.05);
+            vec3 heatColor = mix(amber, crimson, clamp(dangerFactor * 1.15, 0.0, 1.0));
+            float heatStrength = clamp(max(dangerFactor * 0.92, cautionFactor * 0.65), 0.0, 0.92);
+
+            diffuseColor.rgb = mix(diffuseColor.rgb, heatColor, heatStrength * 0.72);
+            totalEmissiveRadiance += heatColor * (dangerFactor * 0.52 + cautionFactor * 0.20);
+          }
+
+          if (whiteFrost > 0.01) {
+            vec3 frostIce = vec3(0.94, 0.98, 1.0);
+            diffuseColor.rgb = mix(diffuseColor.rgb, frostIce, whiteFrost * 0.76);
+            totalEmissiveRadiance += frostIce * (whiteFrost * 0.46);
+          }
         }
       }
       `,

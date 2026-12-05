@@ -865,7 +865,9 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         isotherms.r0C,
       );
       heatmapUniforms.uCryoActive.value =
-        effInfl >= 15 ? THREE.MathUtils.clamp(c.freezeTimeSec / 60, 0, 1) : 0;
+        effInfl >= 15 ? THREE.MathUtils.clamp(c.freezeTimeSec / 35, 0, 1) : 0;
+      heatmapUniforms.uFreezeProgress.value =
+        effInfl >= 15 ? THREE.MathUtils.clamp(c.freezeTimeSec / 180, 0, 1.35) : 0;
       heatmapUniforms.uWallBufferMm.value = cohort.wallThicknessOffsetMm;
       heatmapUniforms.uHeatmapEnabled.value = propsRef.current.showHeatmap ? 1 : 0;
 

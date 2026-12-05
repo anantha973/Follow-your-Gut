@@ -56,7 +56,7 @@ export const INITIAL_CATHETER_STATE: CatheterState = (() => {
     positionMm: optimal.positionMm,
     rotationDeg: optimal.rotationDeg,
     pathProgress: OPTIMAL_ANCHORED_PROGRESS,
-    anchorInflationPct: 100,
+    anchorInflationPct: 65,
     inflationPct: 100,
     freezeTimeSec: 180,
     isFreezing: false,
@@ -166,7 +166,7 @@ export const PROCEDURE_WALKTHROUGH_STEPS: ProcedureWalkthroughStep[] = [
     catheter: {
       ...sampleCatheterPoseOnPath(OPTIMAL_ANCHORED_PROGRESS, 0),
       pathProgress: OPTIMAL_ANCHORED_PROGRESS,
-      anchorInflationPct: 100,
+      anchorInflationPct: 65,
       inflationPct: 0,
       freezeTimeSec: 0,
       isFreezing: false,
@@ -187,7 +187,7 @@ export const PROCEDURE_WALKTHROUGH_STEPS: ProcedureWalkthroughStep[] = [
     catheter: {
       ...sampleCatheterPoseOnPath(OPTIMAL_ANCHORED_PROGRESS, 0),
       pathProgress: OPTIMAL_ANCHORED_PROGRESS,
-      anchorInflationPct: 100,
+      anchorInflationPct: 65,
       inflationPct: 100,
       freezeTimeSec: 0,
       isFreezing: false,
@@ -208,7 +208,7 @@ export const PROCEDURE_WALKTHROUGH_STEPS: ProcedureWalkthroughStep[] = [
     catheter: {
       ...sampleCatheterPoseOnPath(OPTIMAL_ANCHORED_PROGRESS, 0),
       pathProgress: OPTIMAL_ANCHORED_PROGRESS,
-      anchorInflationPct: 100,
+      anchorInflationPct: 65,
       inflationPct: 100,
       freezeTimeSec: 180,
       isFreezing: false,
@@ -229,7 +229,7 @@ export const PROCEDURE_WALKTHROUGH_STEPS: ProcedureWalkthroughStep[] = [
     catheter: {
       ...sampleCatheterPoseOnPath(OPTIMAL_ANCHORED_PROGRESS, 0),
       pathProgress: OPTIMAL_ANCHORED_PROGRESS,
-      anchorInflationPct: 100,
+      anchorInflationPct: 65,
       inflationPct: 100,
       freezeTimeSec: 360,
       isFreezing: false,
@@ -450,7 +450,7 @@ export const CLINICAL_PRESETS: ClinicalPreset[] = [
     catheter: {
       ...sampleCatheterPoseOnPath(OPTIMAL_ANCHORED_PROGRESS, 0),
       pathProgress: OPTIMAL_ANCHORED_PROGRESS,
-      anchorInflationPct: 100,
+      anchorInflationPct: 65,
       inflationPct: 100,
       freezeTimeSec: 180,
       isFreezing: false,
@@ -467,7 +467,7 @@ export const CLINICAL_PRESETS: ClinicalPreset[] = [
     catheter: {
       ...sampleCatheterPoseOnPath(OPTIMAL_ANCHORED_PROGRESS, 0),
       pathProgress: OPTIMAL_ANCHORED_PROGRESS,
-      anchorInflationPct: 100,
+      anchorInflationPct: 65,
       inflationPct: 100,
       freezeTimeSec: 360,
       isFreezing: false,
@@ -484,7 +484,7 @@ export const CLINICAL_PRESETS: ClinicalPreset[] = [
     catheter: {
       ...sampleCatheterPoseOnPath(OPTIMAL_ANCHORED_PROGRESS, 16),
       pathProgress: OPTIMAL_ANCHORED_PROGRESS,
-      anchorInflationPct: 100,
+      anchorInflationPct: 65,
       inflationPct: 100,
       freezeTimeSec: 240,
       isFreezing: false,
@@ -501,7 +501,7 @@ export const CLINICAL_PRESETS: ClinicalPreset[] = [
     catheter: {
       ...sampleCatheterPoseOnPath(OPTIMAL_ANCHORED_PROGRESS, 0),
       pathProgress: OPTIMAL_ANCHORED_PROGRESS,
-      anchorInflationPct: 100,
+      anchorInflationPct: 65,
       inflationPct: 100,
       freezeTimeSec: 210,
       isFreezing: false,

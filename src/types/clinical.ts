@@ -70,12 +70,30 @@ export type AnchorStatus =
   | 'free_in_stomach'
   | 'anchored_at_cardia';
 
+export type ProcedurePlayStatus = 'idle' | 'playing' | 'paused';
+
+export type ProcedurePlayPhase =
+  | 'idle'
+  | 'enter'
+  | 'inflate_anchor'
+  | 'pullback_lock'
+  | 'inflate_cryo'
+  | 'freeze'
+  | 'retract';
+
+export interface ProcedurePlayConfig {
+  targetInsertionPct: number;
+  targetAnchorPct: number;
+  targetCryoPct: number;
+  targetFreezeSec: number;
+}
+
 export interface CatheterState {
   positionMm: [number, number, number];
   rotationDeg: [number, number, number];
   pathProgress: number; // 0..1 continuous esophagus -> GEJ -> cardia -> fundus -> body
-  anchorInflationPct: number; // 0..100% proximal cardia-anchoring balloon (22 x 18 mm)
-  inflationPct: number; // 0..100% distal oblate cryo-balloon (40 x 24 mm)
+  anchorInflationPct: number; // 0..100% proximal cardia-anchoring balloon (24 x 18 mm)
+  inflationPct: number; // 0..100% distal oblate cryo-balloon (54 x 26 mm)
   freezeTimeSec: number; // 0..360 s
   isFreezing: boolean;
   gizmoMode: GizmoMode;
@@ -87,6 +105,8 @@ export interface CatheterPhysicsFeedback {
   anchorEffectiveInflationPct: number;
   cryoEsophagusCapped: boolean;
   anchorEsophagusCapped: boolean;
+  anchorSeatedAtBoundary: boolean;
+  anchorPullbackBlocked: boolean;
   wallContactMm: number;
   insertionDepthMm: number;
   ablationLineAlignmentPct: number;

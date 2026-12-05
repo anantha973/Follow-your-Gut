@@ -573,16 +573,29 @@ export function buildBlizzardCryocatheter(
 
   const iso0Mat = trackMat(
     new THREE.MeshBasicMaterial({
-      color: '#E0F2FE',
+      color: '#F0F9FF',
       transparent: true,
-      opacity: 0.14,
-      wireframe: true,
+      opacity: 0.20,
       depthWrite: false,
+      side: THREE.FrontSide,
     }),
   );
   const iso0Mesh = new THREE.Mesh(isoGeo, iso0Mat);
   iso0Mesh.renderOrder = 10;
   root.add(iso0Mesh);
+
+  const iso0WireMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: '#FFFFFF',
+      transparent: true,
+      opacity: 0.16,
+      wireframe: true,
+      depthWrite: false,
+    }),
+  );
+  const iso0WireMesh = new THREE.Mesh(isoGeo, iso0WireMat);
+  iso0WireMesh.renderOrder = 11;
+  root.add(iso0WireMesh);
 
   // -------------------------------------------------------------------------
   // 7. FLEXIBLE LUMEN-BOUNDED ENDOSCOPIC SHAFT (Zero-Allocation Bishop Frame)
@@ -613,7 +626,9 @@ export function buildBlizzardCryocatheter(
   // UPDATE FROM PHYSICS SOLVER
   // -------------------------------------------------------------------------
   const _colorCool = new THREE.Color('#38BDF8');
-  const _colorFrost = new THREE.Color('#CFEFFF');
+  const _colorFrost = new THREE.Color('#F4FAFF');
+  const _colorIceEmissive = new THREE.Color('#BAE6FD');
+  const _colorIdleEmissive = new THREE.Color('#0E7490');
   const _colorAnchorIdle = new THREE.Color('#D8C7A8');
   const _colorAnchorLocked = new THREE.Color('#E5B869');
 
@@ -647,25 +662,27 @@ export function buildBlizzardCryocatheter(
     // 4. Visual frost intensification + glowing wall-contact ring as freeze advances 0 -> 360 s
     const effCryoPct = solved.feedback.cryoEffectiveInflationPct;
     const freezeFactor = THREE.MathUtils.clamp(freezeTimeSec / 180, 0, 1);
-    const frostRamp = THREE.MathUtils.clamp(freezeTimeSec / 90, 0, 1);
-    cryoBalloonMat.color.copy(_colorCool).lerp(_colorFrost, freezeFactor * 0.65);
-    cryoBalloonMat.emissiveIntensity = 0.16 + freezeFactor * 0.46;
+    const frostRamp = THREE.MathUtils.clamp(freezeTimeSec / 120, 0, 1);
+    cryoBalloonMat.color.copy(_colorCool).lerp(_colorFrost, freezeFactor * 0.92);
+    cryoBalloonMat.emissive.copy(_colorIdleEmissive).lerp(_colorIceEmissive, freezeFactor * 0.78);
+    cryoBalloonMat.emissiveIntensity = 0.16 + freezeFactor * 0.56;
+    cryoBalloonMat.roughness = 0.22 + freezeFactor * 0.24;
     diffuserPortMat.emissiveIntensity = 0.3 + freezeFactor * 0.95;
 
     const showFrostRing = effCryoPct >= 40 && freezeTimeSec > 1;
     frostContactRing.visible = showFrostRing;
     frostContactCore.visible = showFrostRing;
     if (showFrostRing) {
-      const rx = axes.x + 0.35 + frostRamp * 0.45;
-      const rz = axes.z + 0.35 + frostRamp * 0.45;
-      const bandZ = 1 + frostRamp * 1.4;
+      const rx = axes.x + 0.35 + frostRamp * 0.55;
+      const rz = axes.z + 0.35 + frostRamp * 0.55;
+      const bandZ = 1 + frostRamp * 1.6;
       frostContactRing.scale.set(rx, rz, bandZ);
-      frostContactCore.scale.set(axes.x + 0.25, axes.z + 0.25, 1 + frostRamp * 0.6);
-      frostRingMat.opacity = 0.14 + frostRamp * 0.56;
-      frostRingCoreMat.opacity = 0.12 + frostRamp * 0.62;
+      frostContactCore.scale.set(axes.x + 0.25, axes.z + 0.25, 1 + frostRamp * 0.7);
+      frostRingMat.opacity = 0.16 + frostRamp * 0.62;
+      frostRingCoreMat.opacity = 0.14 + frostRamp * 0.70;
     }
 
-    // 5. Concentric oblate thermal isotherm shells
+    // 5. Concentric oblate thermal isotherm shells & frosted white 0 C iceball
     const showIso = showIsotherms && effCryoPct >= 15 && freezeTimeSec > 2;
 
     isoNeg40Mesh.visible = showIso && isotherms.rNeg40C > 0.2;
@@ -686,13 +703,17 @@ export function buildBlizzardCryocatheter(
       );
     }
 
-    iso0Mesh.visible = showIso && isotherms.r0C > 0.4;
-    if (iso0Mesh.visible) {
+    const showFrostCloud = effCryoPct >= 15 && freezeTimeSec > 2 && isotherms.r0C > 0.4;
+    iso0Mesh.visible = showFrostCloud;
+    iso0WireMesh.visible = showIso && isotherms.r0C > 0.4;
+    if (showFrostCloud) {
       iso0Mesh.scale.set(
         axes.x + isotherms.r0C,
         axes.y + isotherms.r0C,
         axes.z + isotherms.r0C,
       );
+      iso0Mat.opacity = 0.14 + freezeFactor * 0.18;
+      iso0WireMesh.scale.copy(iso0Mesh.scale);
     }
 
     // 6. Update zero-allocation lumen-bounded endoscopic shaft tube

@@ -192,13 +192,14 @@ export function applyStomachWallDeformation(
 /**
  * Optimal anchored progress along the continuous insertion path (0..1):
  * - 0.00..0.53: Deflated tube sliding down the center of the real GLB esophagus
- * - ~0.53: Distal cryo-balloon exits the real GLB GEJ at (105.3, 141.4, 85.0)
- * - ~0.785: Natural supine gravity-settled sweet spot (45 mm past GEJ):
- *           proximal 24 x 18 mm stopper anchor seats inside the stomach entrance against the
- *           ~15 mm GEJ collar, while the distal 54 x 26 mm cryo-balloon expands strictly
- *           perpendicular to the tube close to BOTH anterior and posterior vagus trunks.
+ * - ~0.535: Distal cryo-balloon exits the real GLB GEJ at (105.3, 141.4, 85.0)
+ * - 0.80: Verified supine gravity-settled sweet spot (~48 mm past GEJ):
+ *         proximal anchor inflated to 65% (~17.7 x 16.9 mm) seats against the
+ *         ~16.4 mm GEJ collar without over-stretching esophagus or vagal trunks,
+ *         while the distal 54 x 26 mm cryo-balloon touches 3 vagal endings and
+ *         sits very close to the upper vagal trunk.
  */
-export const OPTIMAL_ANCHORED_PROGRESS = 0.785;
+export const OPTIMAL_ANCHORED_PROGRESS = 0.80;
 
 export interface EsophagealLumenModel {
   hiatalShiftMm: number;
@@ -702,6 +703,57 @@ function hermitePoint(
     .addScaledVector(m1, h11);
 }
 
+/**
+ * Computes the GEJ entrance boundary constraint along `pathProgress` (0..1)
+ * when the proximal anchor balloon is inflated wider than the GEJ throat.
+ * Ensures an inflated anchor inside the stomach cannot be pulled back into
+ * the esophagus, and an inflated anchor inside the esophagus cannot cross
+ * into the stomach without deflating first.
+ */
+export function clampProgressForGejAnchorStopper(
+  prevProgress: number,
+  requestedProgress: number,
+  anchorInflationPct: number,
+  hiatalShiftMm = 0,
+): { progress: number; blocked: boolean } {
+  const clampedReq = THREE.MathUtils.clamp(requestedProgress, 0, 1);
+  const anchorAxes = getAnchorSemiAxesMm(anchorInflationPct);
+  if (anchorAxes.x <= CATHETER_SPECS.gejThroatRadiusMm + 0.15) {
+    return { progress: clampedReq, blocked: false };
+  }
+
+  const model = getEsophagealLumenModel(hiatalShiftMm);
+  const seatArcMm =
+    model.esophagusTotalLenMm +
+    CATHETER_SPECS.anchorCenterOffsetYMm +
+    anchorAxes.y +
+    0.5;
+  const seatProgress = THREE.MathUtils.clamp(
+    seatArcMm / Math.max(model.insertionTotalLenMm, 1),
+    0,
+    1,
+  );
+
+  // Anchor currently inside stomach entrance: block pulling back into esophagus
+  if (prevProgress >= seatProgress - 0.025 && clampedReq < seatProgress) {
+    return { progress: seatProgress, blocked: true };
+  }
+
+  // Anchor currently inside esophagus while oversized: block pushing across GEJ collar
+  const esophExitArcMm =
+    model.esophagusTotalLenMm + CATHETER_SPECS.anchorCenterOffsetYMm - 2.0;
+  const esophMaxProgress = THREE.MathUtils.clamp(
+    esophExitArcMm / Math.max(model.insertionTotalLenMm, 1),
+    0,
+    1,
+  );
+  if (prevProgress <= esophMaxProgress && clampedReq > esophMaxProgress) {
+    return { progress: esophMaxProgress, blocked: true };
+  }
+
+  return { progress: clampedReq, blocked: false };
+}
+
 export function solveCatheterPhysics(params: {
   positionMm: [number, number, number];
   rotationDeg: [number, number, number];
@@ -717,6 +769,7 @@ export function solveCatheterPhysics(params: {
     anchorInflationPct,
     inflationPct,
     hiatalShiftMm,
+    enforceLumenCollision = true,
   } = params;
 
   const model = getEsophagealLumenModel(hiatalShiftMm);
@@ -731,6 +784,93 @@ export function solveCatheterPhysics(params: {
   );
   const quaternion = new THREE.Quaternion().setFromEuler(euler);
   _proxAxis.set(0, 1, 0).applyQuaternion(quaternion).normalize();
+
+  // Place proximal 24 x 18 mm GEJ anchoring balloon 31.0 mm behind cryoCenter along the natural path
+  let cryoArc = findClosestArcLength(
+    cryoCenter,
+    model.insertionSamples,
+    model.insertionArcLengths,
+  );
+  let anchorArc = Math.max(4.0, cryoArc - CATHETER_SPECS.anchorCenterOffsetYMm);
+  const anchorCenter = new THREE.Vector3();
+  const anchorSplineTan = new THREE.Vector3();
+  getPositionAtArcLength(
+    model.insertionSamples,
+    model.insertionArcLengths,
+    anchorArc,
+    anchorCenter,
+    anchorSplineTan,
+  );
+
+  let anchorPastGejMm = anchorCenter
+    .clone()
+    .sub(model.gejPoint)
+    .dot(model.gejTangent);
+
+  // Cap 24 x 18 mm anchoring balloon radius while it is still inside the narrow ~15 mm esophagus;
+  // once it clears the GEJ into the stomach entrance it expands freely (65% = 17.7 mm stopper!)
+  let anchorEffectivePct = THREE.MathUtils.clamp(anchorInflationPct, 0, 100);
+  let anchorEsophagusCapped = false;
+  if (anchorPastGejMm < 9.0) {
+    const progressPastGej = THREE.MathUtils.clamp((anchorPastGejMm + 4) / 13, 0, 1);
+    const maxAllowedRx = THREE.MathUtils.lerp(
+      CATHETER_SPECS.esophagusInnerRadiusMm - 0.8,
+      CATHETER_SPECS.anchorInflatedRxMm,
+      progressPastGej * progressPastGej,
+    );
+    const maxPct =
+      ((maxAllowedRx - CATHETER_SPECS.anchorDeflatedRxMm) /
+        (CATHETER_SPECS.anchorInflatedRxMm - CATHETER_SPECS.anchorDeflatedRxMm)) *
+      100;
+    if (anchorEffectivePct > maxPct) {
+      anchorEffectivePct = Math.max(0, maxPct);
+      anchorEsophagusCapped = true;
+    }
+  }
+  const anchorSemiAxes = getAnchorSemiAxesMm(anchorEffectivePct);
+
+  // Mechanical GEJ boundary stopper: if an inflated anchor balloon (> GEJ throat)
+  // presses into the stomach entrance collar, prevent pulling back across the GEJ
+  // and shift catheter forward to the exact GEJ seat contact point.
+  let anchorPullbackBlocked = false;
+  const minSeatPastGejMm = anchorSemiAxes.y + 0.5;
+  if (
+    enforceLumenCollision &&
+    anchorSemiAxes.x > CATHETER_SPECS.gejThroatRadiusMm + 0.15 &&
+    anchorPastGejMm >= -2.0 &&
+    anchorPastGejMm <= minSeatPastGejMm + 0.35
+  ) {
+    anchorPullbackBlocked = true;
+    const minAnchorArc = model.esophagusTotalLenMm + minSeatPastGejMm;
+    if (anchorArc < minAnchorArc && anchorPastGejMm < minSeatPastGejMm) {
+      anchorArc = minAnchorArc;
+      cryoArc = Math.min(
+        model.insertionTotalLenMm,
+        anchorArc + CATHETER_SPECS.anchorCenterOffsetYMm,
+      );
+      const clampedTan = new THREE.Vector3();
+      getPositionAtArcLength(
+        model.insertionSamples,
+        model.insertionArcLengths,
+        cryoArc,
+        cryoCenter,
+        clampedTan,
+      );
+      quaternion.setFromUnitVectors(_downAxis, clampedTan);
+      _proxAxis.set(0, 1, 0).applyQuaternion(quaternion).normalize();
+      getPositionAtArcLength(
+        model.insertionSamples,
+        model.insertionArcLengths,
+        anchorArc,
+        anchorCenter,
+        anchorSplineTan,
+      );
+      anchorPastGejMm = anchorCenter
+        .clone()
+        .sub(model.gejPoint)
+        .dot(model.gejTangent);
+    }
+  }
 
   const cryoPastGejMm = cryoCenter.clone().sub(model.gejPoint).dot(model.gejTangent);
 
@@ -755,23 +895,6 @@ export function solveCatheterPhysics(params: {
   }
   const cryoSemiAxes = getCryoSemiAxesMm(cryoEffectivePct);
 
-  // Place proximal 24 x 18 mm GEJ anchoring balloon 31.0 mm behind cryoCenter along the natural path
-  const cryoArc = findClosestArcLength(
-    cryoCenter,
-    model.insertionSamples,
-    model.insertionArcLengths,
-  );
-  const anchorArc = Math.max(4.0, cryoArc - CATHETER_SPECS.anchorCenterOffsetYMm);
-  const anchorCenter = new THREE.Vector3();
-  const anchorSplineTan = new THREE.Vector3();
-  getPositionAtArcLength(
-    model.insertionSamples,
-    model.insertionArcLengths,
-    anchorArc,
-    anchorCenter,
-    anchorSplineTan,
-  );
-
   // Align anchor orientation smoothly along the local gravity-settled trajectory
   const anchorFlowDir = cryoCenter.clone().sub(anchorCenter);
   if (anchorFlowDir.lengthSq() > 1e-4) anchorFlowDir.normalize();
@@ -783,38 +906,37 @@ export function solveCatheterPhysics(params: {
   );
 
   const distAnchorToGej = anchorCenter.distanceTo(model.gejPoint);
-  const finalAnchorPastGejMm = anchorCenter
-    .clone()
-    .sub(model.gejPoint)
-    .dot(model.gejTangent);
+  const finalAnchorPastGejMm = anchorPastGejMm;
 
-  // Cap 24 x 18 mm anchoring balloon radius while it is still inside the narrow ~15 mm esophagus;
-  // once it clears the GEJ into the stomach entrance (s >= 10 mm) it expands to full 24 mm stopper size!
-  let anchorEffectivePct = THREE.MathUtils.clamp(anchorInflationPct, 0, 100);
-  let anchorEsophagusCapped = false;
-  if (finalAnchorPastGejMm < 9.0) {
-    const progressPastGej = THREE.MathUtils.clamp((finalAnchorPastGejMm + 4) / 13, 0, 1);
-    const maxAllowedRx = THREE.MathUtils.lerp(
-      CATHETER_SPECS.esophagusInnerRadiusMm - 0.8,
-      CATHETER_SPECS.anchorInflatedRxMm,
-      progressPastGej * progressPastGej,
-    );
-    const maxPct =
-      ((maxAllowedRx - CATHETER_SPECS.anchorDeflatedRxMm) /
-        (CATHETER_SPECS.anchorInflatedRxMm - CATHETER_SPECS.anchorDeflatedRxMm)) *
-      100;
-    if (anchorEffectivePct > maxPct) {
-      anchorEffectivePct = Math.max(0, maxPct);
-      anchorEsophagusCapped = true;
-    }
-  }
-  const anchorSemiAxes = getAnchorSemiAxesMm(anchorEffectivePct);
+  const isStopperWidth = anchorSemiAxes.x > CATHETER_SPECS.gejThroatRadiusMm + 0.15;
+  const anchorSeatedAtBoundary =
+    isStopperWidth &&
+    finalAnchorPastGejMm >= -1.0 &&
+    finalAnchorPastGejMm <= anchorSemiAxes.y + 9.5;
 
   let anchorStatus: AnchorStatus = 'free_in_stomach';
   if (finalAnchorPastGejMm < 2.0) {
     anchorStatus = 'in_esophagus';
-  } else if (anchorEffectivePct >= 50 && finalAnchorPastGejMm <= 24.0 && distAnchorToGej <= 24.0) {
+  } else if (
+    (anchorEffectivePct >= 50 || anchorSeatedAtBoundary) &&
+    finalAnchorPastGejMm <= 24.0 &&
+    distAnchorToGej <= 24.0
+  ) {
     anchorStatus = 'anchored_at_cardia';
+  }
+
+  // Compliant elastic shoulder flattening where the inflated anchor seats against
+  // the stomach entrance (GEJ collar)
+  const anchorContactLocal = new THREE.Vector3(0, 0, 0);
+  if (anchorSeatedAtBoundary) {
+    const proximityFrac = THREE.MathUtils.clamp(
+      1 - (finalAnchorPastGejMm - anchorSemiAxes.y) / 9.5,
+      0.15,
+      1,
+    );
+    const indentMm = 0.4 + proximityFrac * (anchorPullbackBlocked ? 1.9 : 1.2);
+    // Negative local Y tells createCompliantBalloonMesh to flatten the +Y proximal pole against GEJ
+    anchorContactLocal.set(0, -indentMm, 0);
   }
 
   // Build single continuous 56-node shaft from upper GLB esophagus -> anchor -> cryo -> distal tip
@@ -918,6 +1040,11 @@ export function solveCatheterPhysics(params: {
     cryoEffectivePct >= 80 && ablationLineAlignmentPct >= 70
       ? Number((((cryoEffectivePct - 75) / 25) * 1.3).toFixed(1))
       : 0;
+  const cryoContactLocal = new THREE.Vector3(
+    0,
+    wallContactMm > 0 ? wallContactMm * 0.45 : 0,
+    0,
+  );
 
   return {
     cryoCenter,
@@ -927,8 +1054,8 @@ export function solveCatheterPhysics(params: {
     anchorQuaternion,
     cryoSemiAxes,
     anchorSemiAxes,
-    cryoContactLocal: new THREE.Vector3(0, 0, 0),
-    anchorContactLocal: new THREE.Vector3(0, 0, 0),
+    cryoContactLocal,
+    anchorContactLocal,
     shaftPoints,
     shaftArcLengthMm,
     feedback: {
@@ -937,6 +1064,8 @@ export function solveCatheterPhysics(params: {
       anchorEffectiveInflationPct: Math.round(anchorEffectivePct),
       cryoEsophagusCapped,
       anchorEsophagusCapped,
+      anchorSeatedAtBoundary,
+      anchorPullbackBlocked,
       wallContactMm,
       insertionDepthMm: Math.round(shaftArcLengthMm * 10) / 10,
       ablationLineAlignmentPct,

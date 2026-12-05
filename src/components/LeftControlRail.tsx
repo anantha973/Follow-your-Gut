@@ -11,7 +11,6 @@ import {
   Tabs,
 } from '@heroui/react';
 import {
-  ArrowDownToLine,
   ArrowUpFromLine,
   ChevronDown,
   Compass,
@@ -23,6 +22,7 @@ import {
   Play,
   RotateCcw,
   RotateCw,
+  SlidersHorizontal,
   Snowflake,
   Square,
 } from 'lucide-react';
@@ -37,6 +37,9 @@ import type {
   OrganControlState,
   OrganId,
   PatientCohortProfile,
+  ProcedurePlayConfig,
+  ProcedurePlayPhase,
+  ProcedurePlayStatus,
   SliceAxis,
 } from '../types/clinical';
 import {
@@ -52,10 +55,14 @@ import {
 interface LeftControlRailProps {
   catheter: CatheterState;
   physicsFeedback: CatheterPhysicsFeedback;
-  autoDeployPhase: 'idle' | 'deploy' | 'retract';
-  onStartAutoDeploy: () => void;
+  playConfig: ProcedurePlayConfig;
+  playStatus: ProcedurePlayStatus;
+  playPhase: ProcedurePlayPhase;
+  onUpdatePlayConfig: (patch: Partial<ProcedurePlayConfig>) => void;
+  onPlayProcedure: () => void;
+  onPauseProcedure: () => void;
   onRetractCatheter: () => void;
-  onCancelAutoDeploy: () => void;
+  onStopProcedure: () => void;
   onUpdateCatheter: (patch: Partial<CatheterState>) => void;
   onPathProgressChange: (progress: number) => void;
   onApplyPreset: (preset: ClinicalPreset) => void;
@@ -98,13 +105,27 @@ function sliderNum(v: number | number[]): number {
   return Array.isArray(v) ? v[0] : v;
 }
 
+const PLAY_PHASE_LABELS: Record<ProcedurePlayPhase, string> = {
+  idle: 'Ready',
+  enter: '1/5 Entering stomach (deflated)',
+  inflate_anchor: '2/5 Inflating anchor balloon',
+  pullback_lock: '3/5 Pulling back & locking at GEJ',
+  inflate_cryo: '4/5 Inflating cryo-balloon',
+  freeze: '5/5 Freezing & spreading frost',
+  retract: 'Retracting catheter',
+};
+
 export const LeftControlRail: React.FC<LeftControlRailProps> = ({
   catheter,
   physicsFeedback,
-  autoDeployPhase,
-  onStartAutoDeploy,
+  playConfig,
+  playStatus,
+  playPhase,
+  onUpdatePlayConfig,
+  onPlayProcedure,
+  onPauseProcedure,
   onRetractCatheter,
-  onCancelAutoDeploy,
+  onStopProcedure,
   onUpdateCatheter,
   onPathProgressChange,
   onApplyPreset,
@@ -125,6 +146,7 @@ export const LeftControlRail: React.FC<LeftControlRailProps> = ({
   onToggleWalkthrough,
 }) => {
   const [finePositionOpen, setFinePositionOpen] = useState(false);
+  const [playTargetsOpen, setPlayTargetsOpen] = useState(true);
 
   const cryoAxes = getCryoSemiAxesMm(physicsFeedback.cryoEffectiveInflationPct);
   const anchorAxes = getAnchorSemiAxesMm(
@@ -137,10 +159,22 @@ export const LeftControlRail: React.FC<LeftControlRailProps> = ({
 
   const anchorStatusMeta =
     physicsFeedback.anchorStatus === 'anchored_at_cardia'
-      ? { label: 'Anchored · Cardia', cls: 'text-accent font-medium' }
+      ? {
+          label: physicsFeedback.anchorSeatedAtBoundary
+            ? 'Anchored · GEJ locked'
+            : 'Anchored · Cardia',
+          cls: 'text-accent font-medium',
+        }
       : physicsFeedback.anchorStatus === 'in_esophagus'
         ? { label: 'Esophageal lumen', cls: 'text-muted' }
         : { label: 'Gastric lumen (unseated)', cls: 'text-warning' };
+
+  const isDeployPlaying =
+    playStatus === 'playing' && playPhase !== 'retract';
+  const isDeployPaused =
+    playStatus === 'paused' && playPhase !== 'idle' && playPhase !== 'retract';
+  const isRetracting =
+    playStatus === 'playing' && playPhase === 'retract';
 
   const selectedModel = assetInfo.models.find(
     (m) => m.id === assetInfo.activeModelId,
@@ -173,7 +207,7 @@ export const LeftControlRail: React.FC<LeftControlRailProps> = ({
               variant="ghost"
               className="h-6 px-2 text-[11px] text-muted hover:text-foreground min-w-0 rounded-[6px]"
               onPress={() => {
-                onCancelAutoDeploy();
+                onStopProcedure();
                 onUpdateCatheter(INITIAL_CATHETER_STATE);
               }}
             >
@@ -211,52 +245,186 @@ export const LeftControlRail: React.FC<LeftControlRailProps> = ({
             </Tabs.ListContainer>
           </Tabs>
 
-          {/* Auto-Deploy / Retract Endoscopic Sequence */}
-          <div className="grid grid-cols-2 gap-1.5">
-            <Button
-              size="sm"
-              variant={autoDeployPhase === 'deploy' ? 'secondary' : 'primary'}
-              className="h-7 px-2.5 text-[11px] font-medium rounded-[6px]"
-              onPress={() =>
-                autoDeployPhase === 'deploy'
-                  ? onCancelAutoDeploy()
-                  : onStartAutoDeploy()
-              }
-            >
-              {autoDeployPhase === 'deploy' ? (
-                <>
+          {/* Play / Pause / Retract Endoscopic Procedure Sequence */}
+          <div className="space-y-2 rounded-[8px] border border-border bg-surface-secondary/60 p-2.5">
+            <div className="flex items-center gap-1.5">
+              <Button
+                size="sm"
+                variant={isDeployPlaying ? 'secondary' : 'primary'}
+                className="flex-1 h-7 px-2.5 text-[11px] font-medium rounded-[6px]"
+                onPress={() =>
+                  isDeployPlaying ? onPauseProcedure() : onPlayProcedure()
+                }
+              >
+                {isDeployPlaying ? (
+                  <>
+                    <Pause className="w-3.5 h-3.5" />
+                    Pause
+                  </>
+                ) : isDeployPaused ? (
+                  <>
+                    <Play className="w-3.5 h-3.5" />
+                    Resume
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-3.5 h-3.5" />
+                    Play procedure
+                  </>
+                )}
+              </Button>
+              {(isDeployPlaying || isDeployPaused) && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  isIconOnly
+                  className="h-7 w-7 min-w-0 rounded-[6px]"
+                  onPress={onStopProcedure}
+                  aria-label="Stop playback"
+                >
                   <Square className="w-3 h-3" />
-                  Stop deploy
-                </>
-              ) : (
-                <>
-                  <ArrowDownToLine className="w-3.5 h-3.5" />
-                  Auto-Deploy
-                </>
+                </Button>
               )}
-            </Button>
-            <Button
-              size="sm"
-              variant={autoDeployPhase === 'retract' ? 'secondary' : 'outline'}
-              className="h-7 px-2.5 text-[11px] font-medium rounded-[6px]"
-              onPress={() =>
-                autoDeployPhase === 'retract'
-                  ? onCancelAutoDeploy()
-                  : onRetractCatheter()
-              }
+              <Button
+                size="sm"
+                variant={isRetracting ? 'secondary' : 'outline'}
+                className="h-7 px-2.5 text-[11px] font-medium rounded-[6px]"
+                onPress={() =>
+                  isRetracting ? onStopProcedure() : onRetractCatheter()
+                }
+              >
+                {isRetracting ? (
+                  <>
+                    <Square className="w-3 h-3" />
+                    Stop
+                  </>
+                ) : (
+                  <>
+                    <ArrowUpFromLine className="w-3.5 h-3.5" />
+                    Retract
+                  </>
+                )}
+              </Button>
+            </div>
+
+            {playPhase !== 'idle' && (
+              <div className="text-[11px] font-medium text-accent truncate">
+                {PLAY_PHASE_LABELS[playPhase]}
+              </div>
+            )}
+
+            <Disclosure
+              isExpanded={playTargetsOpen}
+              onExpandedChange={setPlayTargetsOpen}
             >
-              {autoDeployPhase === 'retract' ? (
-                <>
-                  <Square className="w-3 h-3" />
-                  Stop retract
-                </>
-              ) : (
-                <>
-                  <ArrowUpFromLine className="w-3.5 h-3.5" />
-                  Retract
-                </>
-              )}
-            </Button>
+              <Disclosure.Heading>
+                <Disclosure.Trigger className="w-full flex items-center justify-between py-0.5 text-[11px] text-muted hover:text-foreground transition-colors cursor-pointer">
+                  <span className="inline-flex items-center gap-1.5">
+                    <SlidersHorizontal className="w-3 h-3" />
+                    Play targets
+                  </span>
+                  <span className="inline-flex items-center gap-1 font-mono tabular-nums text-[10px]">
+                    {playConfig.targetInsertionPct}% · {playConfig.targetAnchorPct}% · {playConfig.targetCryoPct}%
+                    <ChevronDown
+                      className={`w-3 h-3 transition-transform ${
+                        playTargetsOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </span>
+                </Disclosure.Trigger>
+              </Disclosure.Heading>
+              <Disclosure.Content>
+                <Disclosure.Body className="pt-2 space-y-2.5">
+                  <Slider
+                    value={playConfig.targetInsertionPct}
+                    minValue={55}
+                    maxValue={100}
+                    step={1}
+                    onChange={(v) =>
+                      onUpdatePlayConfig({ targetInsertionPct: sliderNum(v) })
+                    }
+                  >
+                    <Label className="text-[11px] font-medium text-muted">
+                      Target insertion depth
+                    </Label>
+                    <Slider.Output className="font-mono text-[11px] tabular-nums text-foreground">
+                      {() => `${playConfig.targetInsertionPct}%`}
+                    </Slider.Output>
+                    <Slider.Track>
+                      <Slider.Fill />
+                      <Slider.Thumb />
+                    </Slider.Track>
+                  </Slider>
+
+                  <Slider
+                    value={playConfig.targetAnchorPct}
+                    minValue={0}
+                    maxValue={100}
+                    step={1}
+                    onChange={(v) =>
+                      onUpdatePlayConfig({ targetAnchorPct: sliderNum(v) })
+                    }
+                  >
+                    <Label className="text-[11px] font-medium text-muted">
+                      Target anchor size
+                    </Label>
+                    <Slider.Output className="font-mono text-[11px] tabular-nums text-foreground">
+                      {() => `${playConfig.targetAnchorPct}%`}
+                    </Slider.Output>
+                    <Slider.Track>
+                      <Slider.Fill />
+                      <Slider.Thumb />
+                    </Slider.Track>
+                  </Slider>
+
+                  <Slider
+                    value={playConfig.targetCryoPct}
+                    minValue={20}
+                    maxValue={100}
+                    step={1}
+                    onChange={(v) =>
+                      onUpdatePlayConfig({ targetCryoPct: sliderNum(v) })
+                    }
+                  >
+                    <Label className="text-[11px] font-medium text-muted">
+                      Target cryo-balloon size
+                    </Label>
+                    <Slider.Output className="font-mono text-[11px] tabular-nums text-foreground">
+                      {() => `${playConfig.targetCryoPct}%`}
+                    </Slider.Output>
+                    <Slider.Track>
+                      <Slider.Fill />
+                      <Slider.Thumb />
+                    </Slider.Track>
+                  </Slider>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-muted">
+                      Freeze duration
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {([180, 360] as const).map((sec) => (
+                        <Button
+                          key={sec}
+                          size="sm"
+                          variant={
+                            playConfig.targetFreezeSec === sec
+                              ? 'primary'
+                              : 'outline'
+                          }
+                          className="h-6 px-2 text-[10px] font-mono rounded-[5px] min-w-0"
+                          onPress={() =>
+                            onUpdatePlayConfig({ targetFreezeSec: sec })
+                          }
+                        >
+                          {sec}s
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                </Disclosure.Body>
+              </Disclosure.Content>
+            </Disclosure>
           </div>
 
           {/* Esophagus-to-Stomach Insertion Depth */}
@@ -308,6 +476,11 @@ export const LeftControlRail: React.FC<LeftControlRailProps> = ({
             {physicsFeedback.anchorEsophagusCapped && (
               <p className="text-[10px] text-warning leading-tight">
                 Inflation capped by inner esophageal lumen wall
+              </p>
+            )}
+            {physicsFeedback.anchorPullbackBlocked && (
+              <p className="text-[10px] text-accent leading-tight">
+                Stopper engaged at GEJ entrance — deflate anchor to withdraw
               </p>
             )}
           </div>
