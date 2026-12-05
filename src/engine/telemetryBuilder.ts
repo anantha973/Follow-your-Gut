@@ -85,7 +85,7 @@ export function buildTelemetrySnapshot(params: {
     );
   } else if (catheter.freezeTimeSec < 60) {
     summaryBullets.push(
-      `Pre-ablation positioning (${Math.round(catheter.freezeTimeSec)} s): seat proximal 15 × 14 mm anchor at GEJ, inflate 54 × 26 mm oblate cryo-balloon, and run 180 s freeze.`,
+      `Pre-ablation positioning (${Math.round(catheter.freezeTimeSec)} s): seat proximal 24 × 18 mm stopper anchor at GEJ, inflate 54 × 26 mm oblate cryo-balloon, and run 180 s freeze.`,
     );
   } else {
     const missed = targetNerves

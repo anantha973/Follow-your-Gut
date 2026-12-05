@@ -68,8 +68,8 @@ export function buildCardiaFundusTargetGuide(): TargetGuideHandles {
   });
   mats.push(bracketMat);
 
-  const fundusOutward = new THREE.Vector3(0.16, 0.90, 0.40).normalize();
-  const cardiaOutward = new THREE.Vector3(-0.78, -0.32, 0.54).normalize();
+  const fundusOutward = new THREE.Vector3(0.16, 0.9, 0.4).normalize();
+  const cardiaOutward = new THREE.Vector3(-0.92, -0.15, 0.36).normalize();
 
   const fundusBracketGeo = buildBracketLineGeometry(
     frame.fundusArcPoints,
@@ -141,7 +141,7 @@ export function buildCardiaFundusTargetGuide(): TargetGuideHandles {
 
   const dotPositions = [
     frame.angleOfHis,
-    frame.gejPoint,
+    frame.cardiaArcPoints[0],
     frame.ablationLineFundusEnd,
     frame.ablationLineCardiaEnd,
   ];

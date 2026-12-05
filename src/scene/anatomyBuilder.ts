@@ -569,7 +569,8 @@ export function buildProceduralUpperAbdomen(
     return g;
   };
 
-  // Anterior (Left) Vagal Trunk: anterior GLB esophagus -> anterior GEJ/cardia -> anterior lesser curvature & fundic branches
+  // Anterior (Left) Vagal Trunk (Anterior Nerve of Latarjet + anterior fundic branch):
+  // descends along anterior GLB esophagus -> anterior GEJ -> anterior border of lesser curvature
   buildNerveGroup(
     'vagus_anterior',
     '#854D0E',
@@ -579,19 +580,20 @@ export function buildProceduralUpperAbdomen(
         new THREE.Vector3(82, 184, 59),
         new THREE.Vector3(94, 162, 74),
         new THREE.Vector3(107, 142, 95),
-        new THREE.Vector3(119, 126, 108),
-        new THREE.Vector3(124, 108, 114),
-        new THREE.Vector3(116, 86, 116),
+        new THREE.Vector3(117, 126, 102),
+        new THREE.Vector3(118, 110, 102),
+        new THREE.Vector3(117, 100, 99),
+        new THREE.Vector3(110, 86, 104),
       ],
       [
         new THREE.Vector3(107, 142, 95),
-        new THREE.Vector3(124, 144, 104),
-        new THREE.Vector3(144, 144, 104),
+        new THREE.Vector3(124, 142, 106),
+        new THREE.Vector3(144, 140, 116),
       ],
       [
         new THREE.Vector3(107, 142, 95),
-        new THREE.Vector3(104, 124, 98),
-        new THREE.Vector3(96, 108, 102),
+        new THREE.Vector3(108, 128, 96),
+        new THREE.Vector3(102, 112, 98),
       ],
     ],
     1.55,
@@ -599,7 +601,8 @@ export function buildProceduralUpperAbdomen(
     vagalAnteriorRecords,
   );
 
-  // Posterior (Right) Vagal Trunk: posterior GLB esophagus -> posterior GEJ/cardia -> posterior lesser curvature & fundic branch
+  // Posterior (Right) Vagal Trunk (Posterior Nerve of Latarjet + posterior gastric branch):
+  // descends along posterior GLB esophagus -> posterior GEJ -> posterior border of lesser curvature
   buildNerveGroup(
     'vagus_posterior',
     '#713F12',
@@ -608,15 +611,16 @@ export function buildProceduralUpperAbdomen(
         new THREE.Vector3(74, 204, 34),
         new THREE.Vector3(80, 184, 44),
         new THREE.Vector3(91, 162, 57),
-        new THREE.Vector3(103, 140, 74),
-        new THREE.Vector3(118, 122, 62),
-        new THREE.Vector3(122, 104, 58),
-        new THREE.Vector3(110, 84, 64),
+        new THREE.Vector3(104, 139, 76),
+        new THREE.Vector3(116, 126, 76),
+        new THREE.Vector3(121, 112, 76),
+        new THREE.Vector3(119, 98, 82),
+        new THREE.Vector3(112, 86, 86),
       ],
       [
-        new THREE.Vector3(103, 140, 74),
-        new THREE.Vector3(124, 138, 60),
-        new THREE.Vector3(144, 136, 56),
+        new THREE.Vector3(104, 139, 76),
+        new THREE.Vector3(124, 134, 68),
+        new THREE.Vector3(142, 128, 60),
       ],
     ],
     1.5,
@@ -719,7 +723,7 @@ export function buildProceduralUpperAbdomen(
     const raycaster = new THREE.Raycaster();
     const origin = new THREE.Vector3();
     const dir = new THREE.Vector3();
-    const NERVE_SURFACE_OFFSET_MM = 1.6;
+    const NERVE_SURFACE_OFFSET_MM = 1.4;
 
     const snapPoint = (pt: THREE.Vector3, isAnterior: boolean): THREE.Vector3 => {
       if (pt.y > 144) {
@@ -732,7 +736,7 @@ export function buildProceduralUpperAbdomen(
         dir.normalize();
       } else {
         // Cardia / fundus / lesser-curvature segment: cast outward from gastric chamber interior
-        origin.set(134, THREE.MathUtils.clamp(pt.y, 94, 136), 82);
+        origin.set(136, THREE.MathUtils.clamp(pt.y, 94, 136), 92);
         dir.subVectors(pt, origin);
         if (dir.lengthSq() < 1e-4) dir.set(0, 0, isAnterior ? 1 : -1);
         dir.normalize();
@@ -744,13 +748,8 @@ export function buildProceduralUpperAbdomen(
       const hits = raycaster.intersectObjects(stomachMeshes, false);
       if (hits.length === 0) return pt.clone();
 
-      // Choose outermost hit on the stomach/esophagus wall
-      let bestHit = hits[0];
-      for (const h of hits) {
-        if (h.point.y >= 62 && h.distance > bestHit.distance) {
-          bestHit = h;
-        }
-      }
+      // Choose FIRST valid hit on the stomach/esophagus wall (do NOT jump out to the colon/small bowel!)
+      const bestHit = hits.find((h) => h.point.y >= 62) ?? hits[0];
       return bestHit.point.clone().addScaledVector(dir, NERVE_SURFACE_OFFSET_MM);
     };
 

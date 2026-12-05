@@ -109,8 +109,8 @@ const CAMERA_VIEWS: Record<
     target: [118, 128, 86],
   },
   endoluminal: {
-    pos: [94, 154, 72],
-    target: [139, 129, 78],
+    pos: [86, 158, 66],
+    target: [136, 119, 99],
   },
 };
 

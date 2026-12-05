@@ -162,7 +162,7 @@ export const PROCEDURE_WALKTHROUGH_STEPS: ProcedureWalkthroughStep[] = [
     shortTitle: '2. Anchor GEJ',
     title: 'Step 2 · Inflate Proximal Cardia Anchoring Balloon',
     narration:
-      'Advance past the GEJ and inflate the proximal 15 × 14 mm oval anchoring balloon against the real GLB esophageal-cardia junction to lock catheter depth.',
+      'Advance past the GEJ and inflate the proximal 24 × 18 mm anchoring balloon inside the stomach entrance against the ~15 mm GEJ collar to mechanically lock catheter depth.',
     catheter: {
       ...sampleCatheterPoseOnPath(OPTIMAL_ANCHORED_PROGRESS, 0),
       pathProgress: OPTIMAL_ANCHORED_PROGRESS,
@@ -446,7 +446,7 @@ export const CLINICAL_PRESETS: ClinicalPreset[] = [
     id: 'optimal_180s',
     label: 'Optimal Target (180 s)',
     description:
-      'Proximal 15 × 14 mm anchor seated at GEJ; 54 × 26 mm oblate cryo-balloon aligned along 3.8 × 3.8 cm oblique plane.',
+      'Proximal 24 × 18 mm stopper anchor locked at GEJ; 54 × 26 mm oblate cryo-balloon settled under supine gravity across both vagus trunks.',
     catheter: {
       ...sampleCatheterPoseOnPath(OPTIMAL_ANCHORED_PROGRESS, 0),
       pathProgress: OPTIMAL_ANCHORED_PROGRESS,

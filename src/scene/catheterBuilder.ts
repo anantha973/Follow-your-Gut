@@ -327,7 +327,7 @@ function createCompliantBalloonMesh(
  * Multi-part procedural Dual-Balloon Sedivention Blizzard Cryocatheter:
  *  1. Distal 54 x 26 mm oblate ellipsoid cryo-balloon (equatorial 54 mm diameter perpendicular to shaft)
  *  2. Rigid inter-balloon shaft bridge with radiopaque titanium marker bands
- *  3. Proximal 15 x 14 mm oval-oblate cardia-anchoring balloon (seats against real GLB GEJ throat)
+ *  3. Proximal 24 x 18 mm oblate cardia-anchoring stopper balloon (locks against real GLB ~15 mm GEJ exit)
  *  4. Internal cryogen diffuser lumen & cooling spray micro-ports
  *  5. Atraumatic rounded distal polymer tip cap
  *  6. Timer-ramped glowing frost contact ring around cryo-balloon equator + oblate isotherm shells
@@ -399,8 +399,8 @@ export function buildBlizzardCryocatheter(
   }
 
   for (const cfg of [
-    { y: -7.1, mat: markerBandMat },
-    { y: 7.1, mat: platinumBandMat },
+    { y: -9.1, mat: markerBandMat },
+    { y: 9.1, mat: platinumBandMat },
   ]) {
     const band = new THREE.Mesh(
       trackGeo(new THREE.TorusGeometry(2.64, 0.22, 8, 24)),
@@ -514,9 +514,9 @@ export function buildBlizzardCryocatheter(
   proceduralParts.add(frostContactCore);
 
   // -------------------------------------------------------------------------
-  // 5. PROXIMAL CARDIA-ANCHORING BALLOON (15 mm diameter x 14 mm height)
-  //    Oval-oblate ellipsoid sized to real GLB GEJ throat, warm-silicone tint
-  //    to visually distinguish mechanical GEJ anchor from cryo-ablation balloon
+  // 5. PROXIMAL CARDIA-ANCHORING BALLOON (24 mm diameter x 18 mm height)
+  //    Oblate mechanical stopper wider than the ~15 mm GEJ throat to lock the
+  //    catheter inside the stomach entrance; warm-silicone tint distinguishes it
   // -------------------------------------------------------------------------
   const anchorBalloonMat = trackMat(
     new THREE.MeshPhysicalMaterial({

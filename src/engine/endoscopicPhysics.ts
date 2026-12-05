@@ -13,24 +13,30 @@ export const GLB_CALIBRATED_GEOMETRY = {
   fundusApex: [150.34, 157.89, 90.92] as const,
   /** Gastroesophageal junction (GEJ) throat center (mm) */
   gejCenter: [105.3, 141.4, 85.0] as const,
-  /** GEJ medial orifice merge lip at Y = 140 mm */
-  gejMedialLip: [94.4, 140.0, 78.2] as const,
-  /** Distal esophageal descending unit axis (Y = 160 -> 144 mm) */
-  esophEntryAxis: [0.55, -0.5366, 0.64] as const,
-  /** Verified surface points on the 3.8 x 3.8 cm oblique plane (error < 0.001 mm) */
+  /** GEJ lower-side medial exit lip where esophagus meets lesser curvature */
+  gejMedialLip: [105.3, 132.48, 85.0] as const,
+  /** Distal esophageal descending exit unit axis (Y = 155 -> 140 mm in untouched GLB) */
+  esophEntryAxis: [0.6742, -0.4576, 0.5797] as const,
+  /** Supine (sleeping/flat) gravity droop vector (-Z toward mattress, slight -Y inferior relaxation) */
+  supineGravityVec: [0.0, -0.15, -1.0] as const,
+  /** Parabolic elastica gravity curvature inside gastric cavity (mm^-1) */
+  supineGravityCurvature: 0.012,
+  /** Natural gravity-settled arc distance past GEJ for optimal balloon seating (mm) */
+  optimalPastGejMm: 45.0,
+  /** Verified surface points on the 3.8 x 3.8 cm oblique landmarks */
   P1_Fundus: [147.53, 157.57, 87.84] as const,
-  P2_Cardia: [113.19, 122.79, 103.58] as const,
+  P2_Cardia: [113.42, 108.64, 106.0] as const,
   P3_PostWall: [145.88, 110.05, 56.52] as const,
   /** Geometric cross-section centroid on the 3.8 x 3.8 cm oblique plane */
   planeCentroid: [137.89, 128.34, 78.64] as const,
-  /** Optimal seated center for the 54 x 54 x 26 mm Choice B oblate cryo-balloon */
-  balloonSeatCenter: [139.1, 128.9, 77.62] as const,
-  /** Distal unit normal of the oblique plane (11.1 deg from esophageal entry axis) */
-  planeNormal: [0.69117, -0.41432, 0.59213] as const,
-  /** In-plane unit axis: Cardia (-u) -> Fundus (+u) */
-  uAxis: [0.6687, 0.6774, -0.3066] as const,
-  /** In-plane unit axis: Posterior (-v) -> Anterior (+v) */
-  vAxis: [-0.2741, 0.6078, 0.7452] as const,
+  /** Natural supine gravity-settled center (s = 45 mm past GEJ, k = 0.012) */
+  balloonSeatCenter: [135.64, 118.99, 98.94] as const,
+  /** Unit normal of the balloon inflation plane (parallel to gravity-settled tube tangent) */
+  planeNormal: [0.7805, -0.6235, 0.046] as const,
+  /** In-plane unit axis strictly perpendicular to tube (superior-fundus to inferior-cardia) */
+  uAxis: [0.6224, 0.7818, 0.0367] as const,
+  /** In-plane unit axis strictly perpendicular to tube (anterior-posterior across both vagus trunks) */
+  vAxis: [0.0588, 0.0, -0.9983] as const,
   /** Pre-traced 3.8 cm surface arc along superior fundus roof (Angle of His -> P1) */
   fundusArcPoints: [
     [119.17, 143.84, 90.19],
@@ -39,13 +45,13 @@ export const GLB_CALIBRATED_GEOMETRY = {
     [140.6, 155.8, 88.8],
     [147.53, 157.57, 87.84],
   ] as const,
-  /** Pre-traced 3.8 cm surface arc along medial cardia / lesser curvature (GEJ lip -> P2) */
+  /** Pre-traced 3.8 cm surface arc starting at lower esophageal exit lip and going DOWN along lesser curvature */
   cardiaArcPoints: [
-    [94.4, 140.0, 78.2],
-    [98.6, 136.4, 85.4],
-    [103.5, 132.0, 92.2],
-    [108.4, 127.4, 98.3],
-    [113.19, 122.79, 103.58],
+    [105.3, 132.48, 85.0],
+    [108.47, 129.01, 92.99],
+    [112.55, 124.15, 99.85],
+    [113.73, 118.11, 106.0],
+    [113.42, 108.64, 106.0],
   ] as const,
 } as const;
 
@@ -53,11 +59,12 @@ export const GLB_CALIBRATED_GEOMETRY = {
  * Calibrated Dual-Balloon Blizzard Physical Specifications (in mm)
  * - Distal Choice B Cryo-Balloon: 54 x 26 mm oblate ellipsoid
  *   (54 mm equatorial diameter perpendicular to shaft; 26 mm axial height)
- *   Sits +1.21 mm strictly inside outer GLB serosa with 88.9% inner-lumen coverage
- *   and 80.6% circumferential contact, clearing Artery_2 cleanly (minQ = 1.011).
- * - Proximal GEJ Anchoring Balloon: 15 x 14 mm oval-oblate ellipsoid
- *   Reconciled to the true 14.0-14.3 mm perpendicular distal esophagus caliber.
- * - Inter-Balloon Center Spacing: 35.7 mm (matches real GEJ -> oblique seat spacing).
+ *   Settles gently under supine gravity so its equatorial plane spans close to BOTH
+ *   anterior and posterior vagus trunks without clipping the real GLB stomach wall.
+ * - Proximal GEJ Anchoring Balloon: 24 x 18 mm oblate stopper balloon
+ *   Wider than the ~14–15 mm distal esophageal throat so once inflated inside the
+ *   stomach entrance (s = 14 mm past GEJ) it mechanically anchors and locks the catheter.
+ * - Inter-Balloon Center Spacing: 31.0 mm (9.0 mm clear pole-to-pole shaft bridge).
  * - Single Continuous Flexible Endoscopic Shaft: 4.8 mm OD (2.4 mm radius).
  */
 export const CATHETER_SPECS = {
@@ -65,13 +72,13 @@ export const CATHETER_SPECS = {
   cryoInflatedRxMm: 27.0, // 54 mm equatorial diameter perpendicular to shaft
   cryoDeflatedRyMm: 11.5,
   cryoInflatedRyMm: 13.0, // 26 mm axial height along shaft
-  interBalloonGapMm: 15.7, // clear gap between poles (13.0 + 15.7 + 7.0 = 35.7 mm)
+  interBalloonGapMm: 9.0, // clear gap between poles (13.0 + 9.0 + 9.0 = 31.0 mm center spacing)
   anchorDeflatedRxMm: 3.0,
-  anchorInflatedRxMm: 7.5, // 15 mm equatorial diameter (fits real ~14-16 mm GEJ throat)
-  anchorDeflatedRyMm: 6.4,
-  anchorInflatedRyMm: 7.0, // 14 mm axial height
-  /** Arc-length / axial spacing between distal cryo-balloon center and proximal anchor center */
-  anchorCenterOffsetYMm: 35.7,
+  anchorInflatedRxMm: 12.0, // 24 mm max diameter (> 15 mm GEJ throat -> true mechanical stopper!)
+  anchorDeflatedRyMm: 7.4,
+  anchorInflatedRyMm: 9.0, // 18 mm axial height
+  /** Axial spacing between distal cryo-balloon center and proximal GEJ anchor center */
+  anchorCenterOffsetYMm: 31.0,
   /** Distal atraumatic tip offset past cryo-balloon center */
   distalTipOffsetYMm: -15.5,
   shaftRadiusMm: 2.4,
@@ -183,13 +190,15 @@ export function applyStomachWallDeformation(
 }
 
 /**
- * Optimal anchored progress along the continuous insertion spline (0..1):
- * - 0.00..0.52: Deflated tube sliding smoothly down real GLB esophagus centerline
- * - ~0.52: Distal cryo-balloon crosses real GLB GEJ at (105.3, 141.4, 85.0)
- * - ~0.68: Optimal Choice B seat — proximal 15x14 mm anchor sits in GEJ throat,
- *          distal 54x26 mm cryo-balloon equator lies directly on the 3.8x3.8 cm oblique plane
+ * Optimal anchored progress along the continuous insertion path (0..1):
+ * - 0.00..0.53: Deflated tube sliding down the center of the real GLB esophagus
+ * - ~0.53: Distal cryo-balloon exits the real GLB GEJ at (105.3, 141.4, 85.0)
+ * - ~0.785: Natural supine gravity-settled sweet spot (45 mm past GEJ):
+ *           proximal 24 x 18 mm stopper anchor seats inside the stomach entrance against the
+ *           ~15 mm GEJ collar, while the distal 54 x 26 mm cryo-balloon expands strictly
+ *           perpendicular to the tube close to BOTH anterior and posterior vagus trunks.
  */
-export const OPTIMAL_ANCHORED_PROGRESS = 0.68;
+export const OPTIMAL_ANCHORED_PROGRESS = 0.785;
 
 export interface EsophagealLumenModel {
   hiatalShiftMm: number;
@@ -306,40 +315,54 @@ export function getEsophagealLumenModel(hiatalShiftMm = 0): EsophagealLumenModel
   );
   const stomachSpine = new THREE.CatmullRomCurve3(stomachSpinePts);
 
-  // Lightweight coarse gastric envelope lobes (matching the real distended GLB stomach)
+  // Lightweight coarse gastric envelope lobes (covers fundus + straight esophageal continuation path)
   const stomachLobes: EsophagealLumenModel['stomachLobes'] = [
-    { cx: 139.1, cy: 128.9 + hiatalShiftMm, cz: 77.6, rx: 32.0, ry: 31.0, rz: 31.0 },
-    { cx: 146.0, cy: 112.0 + hiatalShiftMm, cz: 92.0, rx: 42.0, ry: 36.0, rz: 40.0 },
+    { cx: 136.0, cy: 126.0 + hiatalShiftMm, cz: 98.0, rx: 38.0, ry: 34.0, rz: 36.0 },
+    { cx: 148.0, cy: 110.0 + hiatalShiftMm, cz: 112.0, rx: 44.0, ry: 38.0, rz: 42.0 },
     { cx: 124.0, cy: 84.0 + hiatalShiftMm, cz: 114.0, rx: 46.0, ry: 36.0, rz: 42.0 },
     { cx: 76.0, cy: 68.0 + hiatalShiftMm, cz: 122.0, rx: 32.0, ry: 24.0, rz: 28.0 },
   ];
 
-  // Clean 8-waypoint spline: 6 real GLB esophageal waypoints -> Choice B balloon seat -> body
-  const [seatX, seatY, seatZ] = GLB_CALIBRATED_GEOMETRY.balloonSeatCenter;
+  // Piecewise natural insertion path (supine/flat sleeping patient):
+  //   1) Esophagus (0 -> GEJ): follows exact centerline of the real GLB esophagus
+  //   2) Stomach (GEJ -> +84 mm): exits parallel to esophEntryAxis and gently droops
+  //      under supine gravity (-Z toward bed, slight -Y relaxation):
+  //      P(s) = GEJ + s * d0 + 0.5 * k * s^2 * g
+  const gastricDropLenMm = 84.0;
+  const gravVec = new THREE.Vector3(...GLB_CALIBRATED_GEOMETRY.supineGravityVec);
+  const gravK = GLB_CALIBRATED_GEOMETRY.supineGravityCurvature;
+  const evalGastricPoint = (s: number): THREE.Vector3 =>
+    gejPoint
+      .clone()
+      .addScaledVector(gejTangent, s)
+      .addScaledVector(gravVec, 0.5 * gravK * s * s);
+
   const insertionPts = [
-    new THREE.Vector3(71.5, 210.0 + esophShift, 38.1),
-    new THREE.Vector3(70.3, 195.0 + esophShift, 44.3),
-    new THREE.Vector3(71.5, 180.0 + esophShift, 45.8),
-    new THREE.Vector3(80.1, 165.0 + esophShift, 56.8),
-    new THREE.Vector3(92.3, 152.0 + esophShift, 73.6),
-    new THREE.Vector3(105.3, 141.4 + hiatalShiftMm, 85.0), // GEJ throat
-    new THREE.Vector3(seatX, seatY + hiatalShiftMm, seatZ), // Optimal 3.8x3.8 Choice B seat
-    new THREE.Vector3(154.0, 102.0 + hiatalShiftMm, 96.0), // Upper gastric body
-    new THREE.Vector3(132.0, 76.0 + hiatalShiftMm, 114.0), // Mid gastric body
+    ...esophPts.map((p) => p.clone()),
+    evalGastricPoint(22.0),
+    evalGastricPoint(45.0),
+    evalGastricPoint(65.0),
+    evalGastricPoint(gastricDropLenMm),
   ];
   const insertionCurve = new THREE.CatmullRomCurve3(insertionPts, false, 'centripetal');
 
-  const insSampleCount = 80;
+  // Build exact piecewise samples: esophagus centerline + supine gravity-drooped gastric curve
+  const gastricSampleCount = 44;
   const insertionSamples: THREE.Vector3[] = [];
   const insertionArcLengths: number[] = [];
-  let insAccum = 0;
-  for (let i = 0; i <= insSampleCount; i++) {
-    const pt = insertionCurve.getPointAt(i / insSampleCount);
-    if (i > 0) insAccum += pt.distanceTo(insertionSamples[i - 1]);
-    insertionSamples.push(pt);
-    insertionArcLengths.push(insAccum);
+  for (let i = 0; i < esophagusSamples.length; i++) {
+    insertionSamples.push(esophagusSamples[i].clone());
+    insertionArcLengths.push(esophagusArcLengths[i]);
   }
-  const insertionTotalLenMm = insAccum;
+  let gastricAccum = esophagusTotalLenMm;
+  for (let j = 1; j <= gastricSampleCount; j++) {
+    const s = (j / gastricSampleCount) * gastricDropLenMm;
+    const pt = evalGastricPoint(s);
+    gastricAccum += pt.distanceTo(insertionSamples[insertionSamples.length - 1]);
+    insertionSamples.push(pt);
+    insertionArcLengths.push(gastricAccum);
+  }
+  const insertionTotalLenMm = gastricAccum;
 
   const model: EsophagealLumenModel = {
     hiatalShiftMm,
@@ -564,17 +587,53 @@ export function sampleEndoscopicPose(
 } {
   const model = getEsophagealLumenModel(hiatalShiftMm);
   const t = THREE.MathUtils.clamp(progress, 0, 1);
+  const targetArc = t * model.insertionTotalLenMm;
 
-  model.insertionCurve.getPointAt(t, _samplePos);
-  model.insertionCurve.getTangentAt(t, _sampleTan).normalize();
-
-  // At the optimal 3.8 x 3.8 cm Choice B seat (t ~ 0.68), snap cleanly onto the
-  // verified balloon seat center and oblique plane normal!
-  const targetFrame = computeCardiaFundusTargetFrame(hiatalShiftMm);
-  const seatBlend = Math.exp(-((t - OPTIMAL_ANCHORED_PROGRESS) ** 2) / 0.008);
-  if (seatBlend > 0.01) {
-    _samplePos.lerp(targetFrame.planeCenter, seatBlend);
-    _sampleTan.lerp(targetFrame.planeNormal, seatBlend).normalize();
+  if (targetArc <= model.esophagusTotalLenMm) {
+    // Inside the esophagus: follow the exact esophageal centerline
+    getPositionAtArcLength(
+      model.esophagusSamples,
+      model.esophagusArcLengths,
+      targetArc,
+      _samplePos,
+      _sampleTan,
+    );
+    // Smoothly align tangent with esophageal exit axis over final 12 mm approaching GEJ
+    const approachGej = THREE.MathUtils.smoothstep(
+      targetArc,
+      Math.max(0, model.esophagusTotalLenMm - 12),
+      model.esophagusTotalLenMm,
+    );
+    if (approachGej > 0.001) {
+      _sampleTan.lerp(model.gejTangent, approachGej).normalize();
+    }
+  } else {
+    // Inside the supine (sleeping/flat) stomach: exit along esophEntryAxis and gently droop
+    // under gravity (-Z toward mattress, slight -Y relaxation). Local -Y aligns with T(s) so
+    // the oblate cryo-balloon expands strictly perpendicular to the tube across both vagus sides.
+    const gravVecX = GLB_CALIBRATED_GEOMETRY.supineGravityVec[0];
+    const gravVecY = GLB_CALIBRATED_GEOMETRY.supineGravityVec[1];
+    const gravVecZ = GLB_CALIBRATED_GEOMETRY.supineGravityVec[2];
+    const gravK = GLB_CALIBRATED_GEOMETRY.supineGravityCurvature;
+    const gastricMaxArc = Math.max(model.insertionTotalLenMm - model.esophagusTotalLenMm, 1);
+    const frac = THREE.MathUtils.clamp((targetArc - model.esophagusTotalLenMm) / gastricMaxArc, 0, 1);
+    const s = frac * 84.0;
+    const halfKs2 = 0.5 * gravK * s * s;
+    _samplePos
+      .copy(model.gejPoint)
+      .addScaledVector(model.gejTangent, s)
+      .set(
+        model.gejPoint.x + model.gejTangent.x * s + halfKs2 * gravVecX,
+        model.gejPoint.y + model.gejTangent.y * s + halfKs2 * gravVecY,
+        model.gejPoint.z + model.gejTangent.z * s + halfKs2 * gravVecZ,
+      );
+    _sampleTan
+      .set(
+        model.gejTangent.x + gravK * s * gravVecX,
+        model.gejTangent.y + gravK * s * gravVecY,
+        model.gejTangent.z + gravK * s * gravVecZ,
+      )
+      .normalize();
   }
 
   _sampleQuat.setFromUnitVectors(_downAxis, _sampleTan);
@@ -696,7 +755,7 @@ export function solveCatheterPhysics(params: {
   }
   const cryoSemiAxes = getCryoSemiAxesMm(cryoEffectivePct);
 
-  // Place proximal 15 x 14 mm GEJ anchor balloon 35.7 mm behind cryoCenter along the spline
+  // Place proximal 24 x 18 mm GEJ anchoring balloon 31.0 mm behind cryoCenter along the natural path
   const cryoArc = findClosestArcLength(
     cryoCenter,
     model.insertionSamples,
@@ -713,19 +772,15 @@ export function solveCatheterPhysics(params: {
     anchorSplineTan,
   );
 
-  // Align anchor orientation smoothly along the spline -> cryo flow
+  // Align anchor orientation smoothly along the local gravity-settled trajectory
   const anchorFlowDir = cryoCenter.clone().sub(anchorCenter);
   if (anchorFlowDir.lengthSq() > 1e-4) anchorFlowDir.normalize();
   else anchorFlowDir.copy(anchorSplineTan);
-  anchorFlowDir.lerp(anchorSplineTan, 0.5).normalize();
+  anchorFlowDir.lerp(anchorSplineTan, 0.55).normalize();
   const anchorQuaternion = new THREE.Quaternion().setFromUnitVectors(
     _downAxis,
     anchorFlowDir,
   );
-
-  // Reconciled 15 x 14 mm anchor fits inside the real ~14-16 mm GEJ throat cleanly
-  const anchorEffectivePct = THREE.MathUtils.clamp(anchorInflationPct, 0, 100);
-  const anchorSemiAxes = getAnchorSemiAxesMm(anchorEffectivePct);
 
   const distAnchorToGej = anchorCenter.distanceTo(model.gejPoint);
   const finalAnchorPastGejMm = anchorCenter
@@ -733,10 +788,32 @@ export function solveCatheterPhysics(params: {
     .sub(model.gejPoint)
     .dot(model.gejTangent);
 
+  // Cap 24 x 18 mm anchoring balloon radius while it is still inside the narrow ~15 mm esophagus;
+  // once it clears the GEJ into the stomach entrance (s >= 10 mm) it expands to full 24 mm stopper size!
+  let anchorEffectivePct = THREE.MathUtils.clamp(anchorInflationPct, 0, 100);
+  let anchorEsophagusCapped = false;
+  if (finalAnchorPastGejMm < 9.0) {
+    const progressPastGej = THREE.MathUtils.clamp((finalAnchorPastGejMm + 4) / 13, 0, 1);
+    const maxAllowedRx = THREE.MathUtils.lerp(
+      CATHETER_SPECS.esophagusInnerRadiusMm - 0.8,
+      CATHETER_SPECS.anchorInflatedRxMm,
+      progressPastGej * progressPastGej,
+    );
+    const maxPct =
+      ((maxAllowedRx - CATHETER_SPECS.anchorDeflatedRxMm) /
+        (CATHETER_SPECS.anchorInflatedRxMm - CATHETER_SPECS.anchorDeflatedRxMm)) *
+      100;
+    if (anchorEffectivePct > maxPct) {
+      anchorEffectivePct = Math.max(0, maxPct);
+      anchorEsophagusCapped = true;
+    }
+  }
+  const anchorSemiAxes = getAnchorSemiAxesMm(anchorEffectivePct);
+
   let anchorStatus: AnchorStatus = 'free_in_stomach';
-  if (finalAnchorPastGejMm < -8.0) {
+  if (finalAnchorPastGejMm < 2.0) {
     anchorStatus = 'in_esophagus';
-  } else if (anchorEffectivePct >= 45 && distAnchorToGej <= 18.0) {
+  } else if (anchorEffectivePct >= 50 && finalAnchorPastGejMm <= 24.0 && distAnchorToGej <= 24.0) {
     anchorStatus = 'anchored_at_cardia';
   }
 
@@ -859,7 +936,7 @@ export function solveCatheterPhysics(params: {
       cryoEffectiveInflationPct: Math.round(cryoEffectivePct),
       anchorEffectiveInflationPct: Math.round(anchorEffectivePct),
       cryoEsophagusCapped,
-      anchorEsophagusCapped: false,
+      anchorEsophagusCapped,
       wallContactMm,
       insertionDepthMm: Math.round(shaftArcLengthMm * 10) / 10,
       ablationLineAlignmentPct,
