@@ -61,6 +61,7 @@ export interface ViewportAssetLoaderRef {
   loadCatheterAsset: (file: File) => Promise<void>;
   selectAnatomyModel: (modelId: string) => void;
   resetToProcedural: () => void;
+  focusAblationCloseup: () => void;
 }
 
 interface AnatomyViewportProps {
@@ -639,6 +640,15 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
     let sampledStructures: SampledStructureGeometry[] = [];
     let latestReadings: ProximityReading[] = [];
 
+    const GLB_VESSEL_LABELS: Record<string, string> = {
+      Artery_2: 'Celiac & Gastric A.',
+      Artery_1: 'Abdominal Aorta',
+      Vein_2: 'Portal & Splenic V.',
+      Vein_1: 'Vena Cava (IVC)',
+      Vein_3: 'Hepatic & Renal V.',
+      Artery_3: 'Mesenteric Art.',
+    };
+
     const rebuildSampledGeometries = () => {
       const next: SampledStructureGeometry[] = [];
       const ctrls = propsRef.current.organControls;
@@ -651,9 +661,25 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         const glbNodes = activeLoaded?.mappedOrgans[id];
         if (glbNodes && glbNodes.length > 0) {
           const allPts: number[] = [];
+          const subEntries: Array<{ id: string; label: string; worldPoints: Float32Array }> = [];
+          const seenSub = new Set<string>();
           for (const node of glbNodes) {
             const pts = extractWorldSurfacePoints(node, 700);
             for (let i = 0; i < pts.length; i++) allPts.push(pts[i]);
+            if (id === 'vessels' && pts.length >= 3) {
+              const m = node.name.match(/^(Artery_[123]|Vein_[123])/i);
+              const canonicalKey = m
+                ? m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase()
+                : node.name;
+              if (!seenSub.has(canonicalKey)) {
+                seenSub.add(canonicalKey);
+                subEntries.push({
+                  id: canonicalKey,
+                  label: GLB_VESSEL_LABELS[canonicalKey] ?? canonicalKey,
+                  worldPoints: pts,
+                });
+              }
+            }
           }
           if (allPts.length >= 3) {
             next.push({
@@ -662,6 +688,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
               category: meta.category,
               clinicalNote: meta.clinicalNote,
               worldPoints: new Float32Array(allPts),
+              ...(subEntries.length > 0 ? { subEntries } : {}),
             });
             return;
           }
@@ -670,6 +697,20 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         const procGroup = anatomy.organGroups[id];
         if (procGroup) {
           const pts = extractWorldSurfacePoints(procGroup, 850);
+          const subEntries: Array<{ id: string; label: string; worldPoints: Float32Array }> = [];
+          if (id === 'vessels') {
+            procGroup.children.forEach((child, idx) => {
+              const childPts = extractWorldSurfacePoints(child, 350);
+              if (childPts.length >= 3) {
+                const label = child.name || `Vessel ${idx + 1}`;
+                subEntries.push({
+                  id: `proc_vessel_${idx}`,
+                  label,
+                  worldPoints: childPts,
+                });
+              }
+            });
+          }
           if (pts.length >= 3) {
             next.push({
               id,
@@ -677,6 +718,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
               category: meta.category,
               clinicalNote: meta.clinicalNote,
               worldPoints: pts,
+              ...(subEntries.length > 0 ? { subEntries } : {}),
             });
           }
         }
@@ -1292,6 +1334,16 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       requestRender();
     };
 
+    const focusAblationCloseup = () => {
+      const tx = (_balloonCenter.lengthSq() > 1 ? _balloonCenter.x : 135.6) - 4;
+      const ty = (_balloonCenter.lengthSq() > 1 ? _balloonCenter.y : 119.0) + 5;
+      const tz = (_balloonCenter.lengthSq() > 1 ? _balloonCenter.z : 98.9) - 5;
+      camGoalTarget.set(tx, ty, tz);
+      camGoalPos.set(tx + 18, ty + 22, tz + 128);
+      camTransitionActive = true;
+      requestRender();
+    };
+
     controls.addEventListener('start', () => {
       camTransitionActive = false;
     });
@@ -1856,6 +1908,7 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         propsRef.current.onAssetError(null);
         activateAbdomenModel('procedural');
       },
+      focusAblationCloseup,
     };
 
     controllerRef.current = {

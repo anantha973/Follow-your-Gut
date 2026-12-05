@@ -112,6 +112,14 @@ export interface CatheterPhysicsFeedback {
   ablationLineAlignmentPct: number;
 }
 
+export interface VesselSubReading {
+  id: string;
+  label: string;
+  distanceMm: number;
+  estimatedTempC: number;
+  zone: RiskZone;
+}
+
 export interface ProximityReading {
   id: OrganId;
   label: string;
@@ -123,6 +131,7 @@ export interface ProximityReading {
   closestBalloonPt: [number, number, number];
   closestOrganPt: [number, number, number];
   clinicalNote: string;
+  subReadings?: VesselSubReading[];
 }
 
 export interface IsothermRadiiMm {

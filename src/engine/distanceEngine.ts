@@ -6,6 +6,7 @@ import type {
   ProximityReading,
   RiskZone,
   VagalCoverageInfo,
+  VesselSubReading,
 } from '../types/clinical';
 import { evaluateCryoTempC } from './cryoPhysics';
 import { ABLATION_BAND_CURVE } from './clinicalPresets';
@@ -14,6 +15,12 @@ import {
   getEsophagealLumenModel,
 } from './endoscopicPhysics';
 
+export interface SubStructureGeometry {
+  id: string;
+  label: string;
+  worldPoints: Float32Array;
+}
+
 export interface SampledStructureGeometry {
   id: OrganId;
   label: string;
@@ -21,6 +28,8 @@ export interface SampledStructureGeometry {
   clinicalNote: string;
   /** World-space sampled surface vertices [x0,y0,z0, x1,y1,z1, ...] in mm */
   worldPoints: Float32Array;
+  /** Optional individual sub-structures (e.g. individual major vessels) */
+  subEntries?: SubStructureGeometry[];
 }
 
 export interface BalloonEllipsoidPose {
@@ -173,6 +182,64 @@ export function classifyProximityZone(
   return 'safe';
 }
 
+function findClosestPointToEllipsoid(
+  pts: Float32Array,
+  balloon: BalloonEllipsoidPose,
+  invQuat: THREE.Quaternion,
+  a: number,
+  b: number,
+  c: number,
+): {
+  minDist: number;
+  bestOx: number;
+  bestOy: number;
+  bestOz: number;
+  bestBlx: number;
+  bestBly: number;
+  bestBlz: number;
+} {
+  let minDist = Infinity;
+  let bestOx = 0;
+  let bestOy = 0;
+  let bestOz = 0;
+  let bestBlx = 0;
+  let bestBly = 0;
+  let bestBlz = 0;
+
+  for (let i = 0; i < pts.length; i += 3) {
+    const wx = pts[i];
+    const wy = pts[i + 1];
+    const wz = pts[i + 2];
+
+    _localPt
+      .set(wx - balloon.center.x, wy - balloon.center.y, wz - balloon.center.z)
+      .applyQuaternion(invQuat);
+
+    const d = closestPointOnEllipsoid(
+      _localPt.x,
+      _localPt.y,
+      _localPt.z,
+      a,
+      b,
+      c,
+      _closestLocal,
+    );
+
+    if (d < minDist) {
+      minDist = d;
+      bestOx = wx;
+      bestOy = wy;
+      bestOz = wz;
+      bestBlx = _closestLocal.x;
+      bestBly = _closestLocal.y;
+      bestBlz = _closestLocal.z;
+      if (minDist === 0) break;
+    }
+  }
+
+  return { minDist, bestOx, bestOy, bestOz, bestBlx, bestBly, bestBlz };
+}
+
 export function computeAllProximityReadings(
   structures: SampledStructureGeometry[],
   balloon: BalloonEllipsoidPose,
@@ -191,53 +258,16 @@ export function computeAllProximityReadings(
     const pts = s.worldPoints;
     if (pts.length < 3) continue;
 
-    let minDist = Infinity;
-    let bestOx = 0;
-    let bestOy = 0;
-    let bestOz = 0;
-    let bestBlx = 0;
-    let bestBly = 0;
-    let bestBlz = 0;
-
-    for (let i = 0; i < pts.length; i += 3) {
-      const wx = pts[i];
-      const wy = pts[i + 1];
-      const wz = pts[i + 2];
-
-      _localPt
-        .set(wx - balloon.center.x, wy - balloon.center.y, wz - balloon.center.z)
-        .applyQuaternion(_invQuat);
-
-      const d = closestPointOnEllipsoid(
-        _localPt.x,
-        _localPt.y,
-        _localPt.z,
-        a,
-        b,
-        c,
-        _closestLocal,
-      );
-
-      if (d < minDist) {
-        minDist = d;
-        bestOx = wx;
-        bestOy = wy;
-        bestOz = wz;
-        bestBlx = _closestLocal.x;
-        bestBly = _closestLocal.y;
-        bestBlz = _closestLocal.z;
-        if (minDist === 0) break;
-      }
-    }
+    const hit = findClosestPointToEllipsoid(pts, balloon, _invQuat, a, b, c);
 
     _bestBalloonWorld
-      .set(bestBlx, bestBly, bestBlz)
+      .set(hit.bestBlx, hit.bestBly, hit.bestBlz)
       .applyQuaternion(balloon.quaternion)
       .add(balloon.center);
-    _bestOrganWorld.set(bestOx, bestOy, bestOz);
+    _bestOrganWorld.set(hit.bestOx, hit.bestOy, hit.bestOz);
 
     // Apply patient cohort wall/fat buffer offset strictly to off-target structures
-    const rawDist = Number.isFinite(minDist) ? Math.max(0, minDist) : 999;
+    const rawDist = Number.isFinite(hit.minDist) ? Math.max(0, hit.minDist) : 999;
     const distanceMm =
       s.category === 'target_nerve'
         ? rawDist
@@ -251,6 +281,45 @@ export function computeAllProximityReadings(
       freezeTimeSec,
       inflationPct,
     );
+
+    let subReadings: VesselSubReading[] | undefined;
+    if (s.subEntries && s.subEntries.length > 0) {
+      subReadings = [];
+      for (const sub of s.subEntries) {
+        if (sub.worldPoints.length < 3) continue;
+        const subHit = findClosestPointToEllipsoid(
+          sub.worldPoints,
+          balloon,
+          _invQuat,
+          a,
+          b,
+          c,
+        );
+        const subRaw = Number.isFinite(subHit.minDist)
+          ? Math.max(0, subHit.minDist)
+          : 999;
+        const subDistMm =
+          s.category === 'target_nerve'
+            ? subRaw
+            : Math.max(0, subRaw + wallThicknessOffsetMm);
+        const subTempC = evaluateCryoTempC(subDistMm, freezeTimeSec, inflationPct);
+        const subZone = classifyProximityZone(
+          s.category,
+          subDistMm,
+          subTempC,
+          freezeTimeSec,
+          inflationPct,
+        );
+        subReadings.push({
+          id: sub.id,
+          label: sub.label,
+          distanceMm: subDistMm,
+          estimatedTempC: subTempC,
+          zone: subZone,
+        });
+      }
+      subReadings.sort((r1, r2) => r1.distanceMm - r2.distanceMm);
+    }
 
     readings.push({
       id: s.id,
@@ -267,6 +336,7 @@ export function computeAllProximityReadings(
       ],
       closestOrganPt: [_bestOrganWorld.x, _bestOrganWorld.y, _bestOrganWorld.z],
       clinicalNote: s.clinicalNote,
+      ...(subReadings ? { subReadings } : {}),
     });
   }
 

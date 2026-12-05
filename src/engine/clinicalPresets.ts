@@ -291,7 +291,7 @@ export const INITIAL_ORGAN_CONTROLS: Record<OrganId, OrganControlState> = {
     tracked: true,
     visible: true,
     opacity: 0.8,
-    colorHex: '#FB7185',
+    colorHex: '#FACC15',
     source: 'procedural',
     clinicalNote: 'Off-target motor nerve via left hemidiaphragm; avoid cooling below 0 °C.',
     expectedRangeMm: '10 – 25 mm',
@@ -390,7 +390,7 @@ export const INITIAL_ORGAN_CONTROLS: Record<OrganId, OrganControlState> = {
   vessels: {
     id: 'vessels',
     label: 'Aorta, Celiac & Splenic Vessels',
-    shortLabel: 'Major Vessels',
+    shortLabel: 'Vessels',
     category: 'risk_vessel',
     tracked: true,
     visible: true,

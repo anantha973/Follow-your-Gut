@@ -131,6 +131,7 @@ export default function App() {
   const [playStatus, setPlayStatus] = useState<ProcedurePlayStatus>('idle');
   const [playPhase, setPlayPhase] = useState<ProcedurePlayPhase>('idle');
   const playElapsedRef = useRef(0);
+  const playFreezeTriggeredRef = useRef(false);
   const retractStartRef = useRef({
     pathProgress: INITIAL_CATHETER_STATE.pathProgress,
     anchorInflationPct: INITIAL_CATHETER_STATE.anchorInflationPct,
@@ -393,6 +394,12 @@ export default function App() {
             isFreezing: false,
           }));
         } else if (elapsedSec < 14.0) {
+          if (!playFreezeTriggeredRef.current) {
+            playFreezeTriggeredRef.current = true;
+            setShowHeatmap(true);
+            setShowIsotherms(false);
+            loaderRef.current?.focusAblationCloseup();
+          }
           setPlayPhase('freeze');
           const u = Math.min((elapsedSec - 6.1) / 7.9, 1);
           const pose = sampleCatheterPoseOnPath(clampedPullback, hiatalShift);
@@ -477,6 +484,28 @@ export default function App() {
     return () => cancelAnimationFrame(rafId);
   }, [playStatus, playPhase, playConfig, activeCohort.hiatalShiftMm]);
 
+  const handleSelectCameraPreset = useCallback((preset: CameraPreset) => {
+    setCameraPreset(preset);
+    setCameraTriggerId((n) => n + 1);
+    if (preset === 'axial') {
+      setSliceAxis('axial');
+      setSlicePositionMm(142);
+      setCtInsetCollapsed(false);
+    } else if (preset === 'coronal') {
+      setSliceAxis('coronal');
+      setSlicePositionMm(102);
+      setCtInsetCollapsed(false);
+    } else if (preset === 'surgical') {
+      setSliceAxis('none');
+    } else if (preset === 'endoluminal') {
+      setSliceAxis('none');
+      setOrganControls((prev) => ({
+        ...prev,
+        stomach: { ...prev.stomach, visible: true, opacity: 0.24 },
+      }));
+    }
+  }, []);
+
   const handlePlayProcedure = useCallback(() => {
     setWalkthroughAutoPlay(false);
     setShowTargetGuide(true);
@@ -486,6 +515,9 @@ export default function App() {
     }
     const pose = sampleCatheterPoseOnPath(0.06, activeCohort.hiatalShiftMm);
     playElapsedRef.current = 0;
+    playFreezeTriggeredRef.current = false;
+    setShowHeatmap(false);
+    handleSelectCameraPreset('surgical');
     setCatheter((prev) => ({
       ...prev,
       pathProgress: 0.06,
@@ -499,7 +531,12 @@ export default function App() {
     }));
     setPlayPhase('enter');
     setPlayStatus('playing');
-  }, [playStatus, playPhase, activeCohort.hiatalShiftMm]);
+  }, [
+    playStatus,
+    playPhase,
+    activeCohort.hiatalShiftMm,
+    handleSelectCameraPreset,
+  ]);
 
   const handlePauseProcedure = useCallback(() => {
     if (playStatus === 'playing') {
@@ -510,6 +547,7 @@ export default function App() {
   const handleRetractCatheter = useCallback(() => {
     setWalkthroughAutoPlay(false);
     playElapsedRef.current = 0;
+    playFreezeTriggeredRef.current = false;
     retractStartRef.current = {
       pathProgress: catheter.pathProgress,
       anchorInflationPct: catheter.anchorInflationPct,
@@ -527,6 +565,7 @@ export default function App() {
     setPlayStatus('idle');
     setPlayPhase('idle');
     playElapsedRef.current = 0;
+    playFreezeTriggeredRef.current = false;
   }, []);
 
   const handleUpdateCatheter = useCallback((patch: Partial<CatheterState>) => {
@@ -620,28 +659,6 @@ export default function App() {
     },
     [],
   );
-
-  const handleSelectCameraPreset = useCallback((preset: CameraPreset) => {
-    setCameraPreset(preset);
-    setCameraTriggerId((n) => n + 1);
-    if (preset === 'axial') {
-      setSliceAxis('axial');
-      setSlicePositionMm(142);
-      setCtInsetCollapsed(false);
-    } else if (preset === 'coronal') {
-      setSliceAxis('coronal');
-      setSlicePositionMm(102);
-      setCtInsetCollapsed(false);
-    } else if (preset === 'surgical') {
-      setSliceAxis('none');
-    } else if (preset === 'endoluminal') {
-      setSliceAxis('none');
-      setOrganControls((prev) => ({
-        ...prev,
-        stomach: { ...prev.stomach, visible: true, opacity: 0.24 },
-      }));
-    }
-  }, []);
 
   const handleSliceAxisChange = useCallback((axis: SliceAxis) => {
     setSliceAxis(axis);

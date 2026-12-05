@@ -73,6 +73,7 @@ export const RightInsightsRail: React.FC<RightInsightsRailProps> = ({
 }) => {
   const [filter, setFilter] = useState<DistanceFilter>('all');
   const [curveOpen, setCurveOpen] = useState(false);
+  const [vesselsExpanded, setVesselsExpanded] = useState(false);
 
   const closestOffTarget = useMemo(() => {
     const offTarget = readings
@@ -264,48 +265,92 @@ export const RightInsightsRail: React.FC<RightInsightsRailProps> = ({
                   const isSelected = selectedOrganId === reading.id;
                   const shortName =
                     organControls[reading.id]?.shortLabel ?? reading.label;
-                  const isVessel = reading.category === 'risk_vessel';
+                  const subVessels = reading.subReadings;
+                  const hasVesselMenu = Boolean(subVessels && subVessels.length > 0);
 
                   return (
-                    <button
-                      key={reading.id}
-                      type="button"
-                      onClick={() =>
-                        onSelectOrgan(isSelected ? null : reading.id)
-                      }
-                      className={`w-full grid grid-cols-[minmax(0,1fr)_56px_50px_64px] items-center gap-1.5 px-2.5 py-2 text-left transition-colors cursor-pointer ${
-                        isSelected
-                          ? 'bg-surface-secondary ring-1 ring-inset ring-accent/45'
-                          : 'hover:bg-surface-secondary/60'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-medium text-foreground truncate">
-                          {shortName}
-                        </div>
-                        {isVessel && (
-                          <div className="font-mono text-[10px] text-muted">
-                            Vessel
+                    <React.Fragment key={reading.id}>
+                      <button
+                        type="button"
+                        aria-expanded={hasVesselMenu ? vesselsExpanded : undefined}
+                        onClick={() => {
+                          if (hasVesselMenu) {
+                            setVesselsExpanded((v) => !v);
+                          }
+                          onSelectOrgan(isSelected ? null : reading.id);
+                        }}
+                        className={`w-full grid grid-cols-[minmax(0,1fr)_56px_50px_64px] items-center gap-1.5 px-2.5 py-2 text-left transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'bg-surface-secondary ring-1 ring-inset ring-accent/45'
+                            : 'hover:bg-surface-secondary/60'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="inline-flex items-center gap-1 text-xs font-medium text-foreground max-w-full">
+                            <span className="truncate">{shortName}</span>
+                            {hasVesselMenu && (
+                              <ChevronDown
+                                className={`w-3.5 h-3.5 text-muted shrink-0 transition-transform ${
+                                  vesselsExpanded ? 'rotate-180' : ''
+                                }`}
+                              />
+                            )}
                           </div>
-                        )}
-                      </div>
+                        </div>
 
-                      <span className="font-mono text-xs font-semibold tabular-nums whitespace-nowrap text-foreground text-right">
-                        {reading.distanceMm.toFixed(1)} mm
-                      </span>
-                      <span
-                        className={`font-mono text-[11px] tabular-nums whitespace-nowrap text-right ${getTempTextClass(
-                          reading.estimatedTempC,
-                        )}`}
-                      >
-                        {reading.estimatedTempC.toFixed(1)}°C
-                      </span>
-                      <span
-                        className={`text-[11px] font-medium whitespace-nowrap text-right ${zone.textClass}`}
-                      >
-                        {zone.glyph} {zone.label}
-                      </span>
-                    </button>
+                        <span className="font-mono text-xs font-semibold tabular-nums whitespace-nowrap text-foreground text-right">
+                          {reading.distanceMm.toFixed(1)} mm
+                        </span>
+                        <span
+                          className={`font-mono text-[11px] tabular-nums whitespace-nowrap text-right ${getTempTextClass(
+                            reading.estimatedTempC,
+                          )}`}
+                        >
+                          {reading.estimatedTempC.toFixed(1)}°C
+                        </span>
+                        <span
+                          className={`text-[11px] font-medium whitespace-nowrap text-right ${zone.textClass}`}
+                        >
+                          {zone.glyph} {zone.label}
+                        </span>
+                      </button>
+
+                      {hasVesselMenu && vesselsExpanded && (
+                        <div className="bg-surface-secondary/45 divide-y divide-border/70 border-t border-border/70">
+                          {subVessels!.map((v) => {
+                            const vZone = getZoneDisplay(v.zone);
+                            return (
+                              <div
+                                key={v.id}
+                                className="grid grid-cols-[minmax(0,1fr)_56px_50px_64px] items-center gap-1.5 pl-3 pr-2.5 py-1.5 text-left"
+                              >
+                                <span
+                                  className="text-[11px] text-foreground/90 truncate"
+                                  title={v.label}
+                                >
+                                  {v.label}
+                                </span>
+                                <span className="font-mono text-[11px] font-medium tabular-nums whitespace-nowrap text-foreground text-right">
+                                  {v.distanceMm.toFixed(1)} mm
+                                </span>
+                                <span
+                                  className={`font-mono text-[10px] tabular-nums whitespace-nowrap text-right ${getTempTextClass(
+                                    v.estimatedTempC,
+                                  )}`}
+                                >
+                                  {v.estimatedTempC.toFixed(1)}°C
+                                </span>
+                                <span
+                                  className={`text-[10px] font-medium whitespace-nowrap text-right ${vZone.textClass}`}
+                                >
+                                  {vZone.glyph} {vZone.label}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </React.Fragment>
                   );
                 })}
               </div>

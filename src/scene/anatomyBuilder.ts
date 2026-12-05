@@ -631,7 +631,7 @@ export function buildProceduralUpperAbdomen(
   // Left Phrenic Nerve: descends along mediastinum and fans across left hemidiaphragm above GLB fundus
   buildNerveGroup(
     'phrenic_l',
-    '#881337',
+    '#854D0E',
     [
       [
         new THREE.Vector3(116, 224, 96),
@@ -810,7 +810,9 @@ export function buildProceduralUpperAbdomen(
     new THREE.Vector3(58, 102, 46),
     new THREE.Vector3(56, 40, 48),
   ]);
-  vesselsGroup.add(new THREE.Mesh(trackGeo(new THREE.TubeGeometry(aortaCurve, 44, 9.5, 22, false)), arteryMat));
+  const aortaMesh = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(aortaCurve, 44, 9.5, 22, false)), arteryMat);
+  aortaMesh.name = 'Abdominal Aorta';
+  vesselsGroup.add(aortaMesh);
 
   const splenicArtCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(58, 104, 52),
@@ -819,14 +821,18 @@ export function buildProceduralUpperAbdomen(
     new THREE.Vector3(128, 114, 64),
     new THREE.Vector3(150, 116, 56),
   ]);
-  vesselsGroup.add(new THREE.Mesh(trackGeo(new THREE.TubeGeometry(splenicArtCurve, 36, 3.6, 14, false)), arteryMat));
+  const splenicArtMesh = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(splenicArtCurve, 36, 3.6, 14, false)), arteryMat);
+  splenicArtMesh.name = 'Splenic Artery';
+  vesselsGroup.add(splenicArtMesh);
 
   const leftGastricCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(58, 104, 54),
     new THREE.Vector3(68, 126, 74),
     new THREE.Vector3(75, 144, 86),
   ]);
-  vesselsGroup.add(new THREE.Mesh(trackGeo(new THREE.TubeGeometry(leftGastricCurve, 24, 2.5, 12, false)), arteryMat));
+  const leftGastricMesh = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(leftGastricCurve, 24, 2.5, 12, false)), arteryMat);
+  leftGastricMesh.name = 'Left Gastric Artery';
+  vesselsGroup.add(leftGastricMesh);
 
   const ivcCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(32, 200, 48),
@@ -834,7 +840,9 @@ export function buildProceduralUpperAbdomen(
     new THREE.Vector3(34, 90, 48),
     new THREE.Vector3(34, 38, 48),
   ]);
-  vesselsGroup.add(new THREE.Mesh(trackGeo(new THREE.TubeGeometry(ivcCurve, 40, 10.5, 22, false)), veinMat));
+  const ivcMesh = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(ivcCurve, 40, 10.5, 22, false)), veinMat);
+  ivcMesh.name = 'Inferior Vena Cava';
+  vesselsGroup.add(ivcMesh);
 
   const portalCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(148, 112, 54),
@@ -842,7 +850,9 @@ export function buildProceduralUpperAbdomen(
     new THREE.Vector3(54, 90, 74),
     new THREE.Vector3(24, 112, 86),
   ]);
-  vesselsGroup.add(new THREE.Mesh(trackGeo(new THREE.TubeGeometry(portalCurve, 36, 4.4, 14, false)), veinMat));
+  const portalMesh = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(portalCurve, 36, 4.4, 14, false)), veinMat);
+  portalMesh.name = 'Portal Vein';
+  vesselsGroup.add(portalMesh);
 
   const gbGroup = makeGroup('gallbladder');
   const gbSpec = ORGAN_BIO_SPECS.gallbladder;
