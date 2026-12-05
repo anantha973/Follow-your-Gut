@@ -779,7 +779,7 @@ export default function App() {
       selectedOrganId={selectedOrganId}
       onSelectOrgan={setSelectedOrganId}
       freezeTimeSec={catheter.freezeTimeSec}
-      inflationPct={catheter.inflationPct}
+      inflationPct={physicsFeedback.cryoEffectiveInflationPct}
       theme={theme}
       onScrubTime={(t) =>
         handleUpdateCatheter({ freezeTimeSec: t, isFreezing: false })
