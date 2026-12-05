@@ -146,7 +146,8 @@ export const LeftControlRail: React.FC<LeftControlRailProps> = ({
   onToggleWalkthrough,
 }) => {
   const [finePositionOpen, setFinePositionOpen] = useState(false);
-  const [playTargetsOpen, setPlayTargetsOpen] = useState(true);
+  const [playTargetsOpen, setPlayTargetsOpen] = useState(false);
+  const [structuresOpen, setStructuresOpen] = useState(true);
 
   const cryoAxes = getCryoSemiAxesMm(physicsFeedback.cryoEffectiveInflationPct);
   const anchorAxes = getAnchorSemiAxesMm(
@@ -324,7 +325,8 @@ export const LeftControlRail: React.FC<LeftControlRailProps> = ({
                     Play targets
                   </span>
                   <span className="inline-flex items-center gap-1 font-mono tabular-nums text-[10px]">
-                    {playConfig.targetInsertionPct}% · {playConfig.targetAnchorPct}% · {playConfig.targetCryoPct}%
+                    {playTargetsOpen &&
+                      `${playConfig.targetInsertionPct}% · ${playConfig.targetAnchorPct}% · ${playConfig.targetCryoPct}%`}
                     <ChevronDown
                       className={`w-3 h-3 transition-transform ${
                         playTargetsOpen ? 'rotate-180' : ''
@@ -586,123 +588,98 @@ export const LeftControlRail: React.FC<LeftControlRailProps> = ({
 
         <Separator />
 
-        {/* SECTION 2: Anatomy & cross-section */}
-        <section className="space-y-3" aria-label="Anatomy and cross section">
-          <h2 className="text-xs font-semibold text-foreground">
-            Anatomy &amp; cross-section
-          </h2>
-
-          {/* Anatomy Model Select */}
-          <Select
-            fullWidth
-            variant="secondary"
-            value={assetInfo.activeModelId}
-            onChange={(key) => {
-              if (key !== null) onSelectAnatomyModel(String(key));
-            }}
-          >
-            <Label className="text-xs font-medium text-muted">
-              Anatomy model
-            </Label>
-            <Select.Trigger className="min-h-9 h-auto py-1.5 px-3 text-xs rounded-[8px]">
-              <Select.Value>
-                {() => (
-                  <span className="truncate block text-left font-medium text-foreground">
-                    {selectedModelDisplay}
-                  </span>
-                )}
-              </Select.Value>
-              <Select.Indicator />
-            </Select.Trigger>
-            <Select.Popover>
-              <ListBox>
-                {assetInfo.models.map((m) => (
-                  <ListBox.Item key={m.id} id={m.id} textValue={m.label}>
-                    <div className="flex flex-col min-w-0">
-                      <span className="text-xs font-medium truncate">
-                        {m.label}
-                      </span>
-                      {m.fileName && (
-                        <span className="text-[10px] font-mono text-muted truncate">
-                          {m.fileName}
-                        </span>
-                      )}
-                    </div>
-                    <ListBox.ItemIndicator />
-                  </ListBox.Item>
-                ))}
-              </ListBox>
-            </Select.Popover>
-          </Select>
-
-          {/* Patient Cohort Select */}
-          <div className="space-y-1.5">
-            <Select
-              fullWidth
-              variant="secondary"
-              value={activeCohort.id}
-              onChange={(key) => {
-                if (key !== null) onSelectCohort(String(key) as CohortId);
-              }}
-            >
-              <Label className="text-xs font-medium text-muted">
-                Patient profile
-              </Label>
-              <Select.Trigger className="min-h-9 h-auto py-1.5 px-3 text-xs rounded-[8px]">
-                <Select.Value>
-                  {() => (
-                    <span className="truncate block text-left font-medium text-foreground">
-                      {activeCohort.name}
-                    </span>
-                  )}
-                </Select.Value>
-                <Select.Indicator />
-              </Select.Trigger>
-              <Select.Popover>
-                <ListBox>
-                  {COHORT_LIST.map((cohort) => (
-                    <ListBox.Item
-                      key={cohort.id}
-                      id={cohort.id}
-                      textValue={cohort.name}
-                    >
-                      <div className="flex flex-col">
-                        <span className="text-xs font-medium">
-                          {cohort.name}
-                        </span>
-                        <span className="text-[10px] text-muted">
-                          {cohort.bmiLabel}
-                        </span>
-                      </div>
-                      <ListBox.ItemIndicator />
-                    </ListBox.Item>
-                  ))}
-                </ListBox>
-              </Select.Popover>
-            </Select>
-            <div className="pt-0.5 space-y-0.5">
-              <div className="text-[11px] font-mono text-foreground/80">
-                {activeCohort.bmiLabel}
-              </div>
-              <p className="text-[11px] leading-relaxed text-muted">
-                {activeCohort.clinicalSummary}
-              </p>
-            </div>
+        {/* SECTION 2: Cryotherapy Simulation (immediately after movement controls) */}
+        <section className="space-y-3" aria-label="Cryotherapy simulation">
+          <div className="flex items-center justify-between">
+            <h2 className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
+              <Snowflake className="w-3.5 h-3.5 text-muted" />
+              Cryotherapy simulation
+            </h2>
+            <span className="font-mono text-[11px] text-muted tabular-nums">
+              {Math.round(catheter.freezeTimeSec)} s
+            </span>
           </div>
 
-          {/* Left Liver Lobe Morph */}
+          <div className="flex items-center gap-1.5">
+            <Button
+              size="sm"
+              variant={catheter.isFreezing ? 'secondary' : 'primary'}
+              className="flex-1 h-7 text-xs rounded-[6px]"
+              onPress={() =>
+                onUpdateCatheter({
+                  isFreezing: !catheter.isFreezing,
+                  freezeTimeSec:
+                    !catheter.isFreezing && catheter.freezeTimeSec >= 359
+                      ? 0
+                      : catheter.freezeTimeSec,
+                })
+              }
+            >
+              {catheter.isFreezing ? (
+                <>
+                  <Pause className="w-3.5 h-3.5" /> Pause
+                </>
+              ) : (
+                <>
+                  <Play className="w-3.5 h-3.5" /> Run freeze
+                </>
+              )}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 px-2.5 text-xs rounded-[6px]"
+              onPress={() =>
+                onUpdateCatheter({ freezeTimeSec: 0, isFreezing: false })
+              }
+            >
+              0s
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 px-2.5 text-xs rounded-[6px]"
+              onPress={() =>
+                onUpdateCatheter({
+                  freezeTimeSec: 180,
+                  isFreezing: false,
+                })
+              }
+            >
+              180s
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 px-2.5 text-xs rounded-[6px]"
+              onPress={() =>
+                onUpdateCatheter({
+                  freezeTimeSec: 360,
+                  isFreezing: false,
+                })
+              }
+            >
+              360s
+            </Button>
+          </div>
+
           <Slider
-            value={Math.round(liverEnlargement * 100)}
+            value={Math.round(catheter.freezeTimeSec)}
             minValue={0}
-            maxValue={100}
+            maxValue={360}
             step={1}
-            onChange={(v) => onLiverEnlargementChange(sliderNum(v) / 100)}
+            onChange={(v) =>
+              onUpdateCatheter({
+                freezeTimeSec: sliderNum(v),
+                isFreezing: false,
+              })
+            }
           >
-            <Label className="text-xs font-medium text-foreground">
-              Left liver lobe morph
+            <Label className="text-[11px] font-medium text-muted">
+              Freeze duration
             </Label>
-            <Slider.Output className="font-mono text-[11px] tabular-nums text-muted">
-              {() => `${Math.round(liverEnlargement * 100)}%`}
+            <Slider.Output className="font-mono text-[11px] tabular-nums text-foreground">
+              {() => `${Math.round(catheter.freezeTimeSec)} / 360 s`}
             </Slider.Output>
             <Slider.Track>
               <Slider.Fill />
@@ -710,79 +687,49 @@ export const LeftControlRail: React.FC<LeftControlRailProps> = ({
             </Slider.Track>
           </Slider>
 
-          {/* CT Cross-Section Plane */}
-          <div className="space-y-2 pt-0.5">
-            <span className="block text-xs font-medium text-foreground">
-              CT cross-section plane
-            </span>
-            <Tabs
-              className="clinical-tabs clinical-tabs--grid clinical-tabs--cols-4"
-              selectedKey={sliceAxis}
-              onSelectionChange={(key) =>
-                onSliceAxisChange(String(key) as SliceAxis)
-              }
-            >
-              <Tabs.ListContainer>
-                <Tabs.List aria-label="CT cross-section plane">
-                  {(
-                    [
-                      { id: 'none', label: 'Off' },
-                      { id: 'axial', label: 'Axial' },
-                      { id: 'coronal', label: 'Coronal' },
-                      { id: 'sagittal', label: 'Sagittal' },
-                    ] as const
-                  ).map((item) => (
-                    <Tabs.Tab key={item.id} id={item.id}>
-                      {item.label}
-                      <Tabs.Indicator />
-                    </Tabs.Tab>
-                  ))}
-                </Tabs.List>
-              </Tabs.ListContainer>
-            </Tabs>
-
-            {sliceAxis !== 'none' && (
-              <Slider
-                value={Math.round(slicePositionMm)}
-                minValue={sliceRange.min}
-                maxValue={sliceRange.max}
-                step={1}
-                onChange={(v) => onSlicePositionChange(sliderNum(v))}
-                className="pt-1"
-              >
-                <Label className="text-[11px] font-medium text-muted">
-                  Slice plane ({sliceRange.axisLabel})
-                </Label>
-                <Slider.Output className="font-mono text-[11px] tabular-nums text-foreground">
-                  {() => `${slicePositionMm.toFixed(0)} mm`}
-                </Slider.Output>
-                <Slider.Track>
-                  <Slider.Fill />
-                  <Slider.Thumb />
-                </Slider.Track>
-              </Slider>
-            )}
+          {/* Radial Isotherm Summary */}
+          <div className="grid grid-cols-3 gap-1.5 text-center border border-border rounded-[8px] bg-surface-secondary py-2 px-1">
+            <div>
+              <div className="text-[10px] text-muted">-40°C core</div>
+              <div className="font-mono text-xs font-semibold tabular-nums text-accent">
+                {isotherms.rNeg40C.toFixed(1)} mm
+              </div>
+            </div>
+            <div className="border-x border-border">
+              <div className="text-[10px] text-muted">-20°C kill</div>
+              <div className="font-mono text-xs font-semibold tabular-nums text-foreground">
+                {isotherms.rNeg20C.toFixed(1)} mm
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] text-muted">0°C iceball</div>
+              <div className="font-mono text-xs font-semibold tabular-nums text-foreground">
+                {isotherms.r0C.toFixed(1)} mm
+              </div>
+            </div>
           </div>
         </section>
 
         <Separator />
 
-        {/* SECTION 3: Secondary Collapsible Accordions */}
-        <Accordion
-          allowsMultipleExpanded
-          defaultExpandedKeys={[]}
-          className="w-full"
-        >
-          {/* Structure Visibility & Opacity */}
-          <Accordion.Item id="structures">
-            <Accordion.Heading>
-              <Accordion.Trigger className="py-2 px-0 text-xs font-semibold text-foreground">
-                <span>Anatomical layers ({ORGAN_DISPLAY_ORDER.length})</span>
-                <Accordion.Indicator />
-              </Accordion.Trigger>
-            </Accordion.Heading>
-            <Accordion.Panel>
-              <Accordion.Body className="px-0 pt-1 pb-2 space-y-1">
+        {/* SECTION 3: Anatomical Structures & Opacity */}
+        <section className="space-y-2" aria-label="Anatomical structures and opacity">
+          <Disclosure
+            isExpanded={structuresOpen}
+            onExpandedChange={setStructuresOpen}
+          >
+            <Disclosure.Heading>
+              <Disclosure.Trigger className="w-full flex items-center justify-between py-0.5 text-xs font-semibold text-foreground hover:text-foreground/80 transition-colors cursor-pointer">
+                <span>Anatomical structures ({ORGAN_DISPLAY_ORDER.length})</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-muted transition-transform ${
+                    structuresOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </Disclosure.Trigger>
+            </Disclosure.Heading>
+            <Disclosure.Content>
+              <Disclosure.Body className="pt-2 space-y-1">
                 {ORGAN_DISPLAY_ORDER.map((id) => {
                   const org = organControls[id];
                   if (!org) return null;
@@ -844,106 +791,140 @@ export const LeftControlRail: React.FC<LeftControlRailProps> = ({
                     </div>
                   );
                 })}
-              </Accordion.Body>
-            </Accordion.Panel>
-          </Accordion.Item>
+              </Disclosure.Body>
+            </Disclosure.Content>
+          </Disclosure>
+        </section>
 
-          {/* Cryotherapy Simulation */}
-          <Accordion.Item id="cryo">
+        <Separator />
+
+        {/* SECTION 4: Bottom Collapsible Drawers (Mesh, Anatomy Profiles, CT Slice, Clinical Scenarios) */}
+        <Accordion
+          allowsMultipleExpanded
+          defaultExpandedKeys={[]}
+          className="w-full"
+        >
+          {/* Anatomy, Mesh & Cross-Section */}
+          <Accordion.Item id="anatomy-mesh">
             <Accordion.Heading>
               <Accordion.Trigger className="py-2 px-0 text-xs font-semibold text-foreground">
-                <span className="inline-flex items-center gap-1.5">
-                  <Snowflake className="w-3.5 h-3.5 text-muted" />
-                  Cryotherapy simulation
-                  <span className="font-mono text-[11px] font-normal text-muted tabular-nums">
-                    · {Math.round(catheter.freezeTimeSec)} s
-                  </span>
-                </span>
+                <span>Anatomy, mesh &amp; CT slice</span>
                 <Accordion.Indicator />
               </Accordion.Trigger>
             </Accordion.Heading>
             <Accordion.Panel>
               <Accordion.Body className="px-0 pt-1.5 pb-2.5 space-y-3">
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    size="sm"
-                    variant={catheter.isFreezing ? 'secondary' : 'primary'}
-                    className="flex-1 h-7 text-xs rounded-[6px]"
-                    onPress={() =>
-                      onUpdateCatheter({
-                        isFreezing: !catheter.isFreezing,
-                        freezeTimeSec:
-                          !catheter.isFreezing && catheter.freezeTimeSec >= 359
-                            ? 0
-                            : catheter.freezeTimeSec,
-                      })
-                    }
+                {/* Anatomy Model Select */}
+                <Select
+                  fullWidth
+                  variant="secondary"
+                  value={assetInfo.activeModelId}
+                  onChange={(key) => {
+                    if (key !== null) onSelectAnatomyModel(String(key));
+                  }}
+                >
+                  <Label className="text-xs font-medium text-muted">
+                    Anatomy model
+                  </Label>
+                  <Select.Trigger className="min-h-9 h-auto py-1.5 px-3 text-xs rounded-[8px]">
+                    <Select.Value>
+                      {() => (
+                        <span className="truncate block text-left font-medium text-foreground">
+                          {selectedModelDisplay}
+                        </span>
+                      )}
+                    </Select.Value>
+                    <Select.Indicator />
+                  </Select.Trigger>
+                  <Select.Popover>
+                    <ListBox>
+                      {assetInfo.models.map((m) => (
+                        <ListBox.Item key={m.id} id={m.id} textValue={m.label}>
+                          <div className="flex flex-col min-w-0">
+                            <span className="text-xs font-medium truncate">
+                              {m.label}
+                            </span>
+                            {m.fileName && (
+                              <span className="text-[10px] font-mono text-muted truncate">
+                                {m.fileName}
+                              </span>
+                            )}
+                          </div>
+                          <ListBox.ItemIndicator />
+                        </ListBox.Item>
+                      ))}
+                    </ListBox>
+                  </Select.Popover>
+                </Select>
+
+                {/* Patient Cohort Select */}
+                <div className="space-y-1.5">
+                  <Select
+                    fullWidth
+                    variant="secondary"
+                    value={activeCohort.id}
+                    onChange={(key) => {
+                      if (key !== null) onSelectCohort(String(key) as CohortId);
+                    }}
                   >
-                    {catheter.isFreezing ? (
-                      <>
-                        <Pause className="w-3.5 h-3.5" /> Pause
-                      </>
-                    ) : (
-                      <>
-                        <Play className="w-3.5 h-3.5" /> Run freeze
-                      </>
-                    )}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-7 px-2.5 text-xs rounded-[6px]"
-                    onPress={() =>
-                      onUpdateCatheter({ freezeTimeSec: 0, isFreezing: false })
-                    }
-                  >
-                    0s
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-7 px-2.5 text-xs rounded-[6px]"
-                    onPress={() =>
-                      onUpdateCatheter({
-                        freezeTimeSec: 180,
-                        isFreezing: false,
-                      })
-                    }
-                  >
-                    180s
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-7 px-2.5 text-xs rounded-[6px]"
-                    onPress={() =>
-                      onUpdateCatheter({
-                        freezeTimeSec: 360,
-                        isFreezing: false,
-                      })
-                    }
-                  >
-                    360s
-                  </Button>
+                    <Label className="text-xs font-medium text-muted">
+                      Patient profile
+                    </Label>
+                    <Select.Trigger className="min-h-9 h-auto py-1.5 px-3 text-xs rounded-[8px]">
+                      <Select.Value>
+                        {() => (
+                          <span className="truncate block text-left font-medium text-foreground">
+                            {activeCohort.name}
+                          </span>
+                        )}
+                      </Select.Value>
+                      <Select.Indicator />
+                    </Select.Trigger>
+                    <Select.Popover>
+                      <ListBox>
+                        {COHORT_LIST.map((cohort) => (
+                          <ListBox.Item
+                            key={cohort.id}
+                            id={cohort.id}
+                            textValue={cohort.name}
+                          >
+                            <div className="flex flex-col">
+                              <span className="text-xs font-medium">
+                                {cohort.name}
+                              </span>
+                              <span className="text-[10px] text-muted">
+                                {cohort.bmiLabel}
+                              </span>
+                            </div>
+                            <ListBox.ItemIndicator />
+                          </ListBox.Item>
+                        ))}
+                      </ListBox>
+                    </Select.Popover>
+                  </Select>
+                  <div className="pt-0.5 space-y-0.5">
+                    <div className="text-[11px] font-mono text-foreground/80">
+                      {activeCohort.bmiLabel}
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-muted">
+                      {activeCohort.clinicalSummary}
+                    </p>
+                  </div>
                 </div>
 
+                {/* Left Liver Lobe Morph */}
                 <Slider
-                  value={Math.round(catheter.freezeTimeSec)}
+                  value={Math.round(liverEnlargement * 100)}
                   minValue={0}
-                  maxValue={360}
+                  maxValue={100}
                   step={1}
-                  onChange={(v) =>
-                    onUpdateCatheter({
-                      freezeTimeSec: sliderNum(v),
-                      isFreezing: false,
-                    })
-                  }
+                  onChange={(v) => onLiverEnlargementChange(sliderNum(v) / 100)}
                 >
-                  <Label className="text-[11px] font-medium text-muted">
-                    Freeze duration
+                  <Label className="text-xs font-medium text-foreground">
+                    Left liver lobe morph
                   </Label>
-                  <Slider.Output className="font-mono text-[11px] tabular-nums text-foreground">
-                    {() => `${Math.round(catheter.freezeTimeSec)} / 360 s`}
+                  <Slider.Output className="font-mono text-[11px] tabular-nums text-muted">
+                    {() => `${Math.round(liverEnlargement * 100)}%`}
                   </Slider.Output>
                   <Slider.Track>
                     <Slider.Fill />
@@ -951,26 +932,58 @@ export const LeftControlRail: React.FC<LeftControlRailProps> = ({
                   </Slider.Track>
                 </Slider>
 
-                {/* Radial Isotherm Summary */}
-                <div className="grid grid-cols-3 gap-1.5 text-center border border-border rounded-[8px] bg-surface-secondary py-2 px-1">
-                  <div>
-                    <div className="text-[10px] text-muted">-40°C core</div>
-                    <div className="font-mono text-xs font-semibold tabular-nums text-accent">
-                      {isotherms.rNeg40C.toFixed(1)} mm
-                    </div>
-                  </div>
-                  <div className="border-x border-border">
-                    <div className="text-[10px] text-muted">-20°C kill</div>
-                    <div className="font-mono text-xs font-semibold tabular-nums text-foreground">
-                      {isotherms.rNeg20C.toFixed(1)} mm
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] text-muted">0°C iceball</div>
-                    <div className="font-mono text-xs font-semibold tabular-nums text-foreground">
-                      {isotherms.r0C.toFixed(1)} mm
-                    </div>
-                  </div>
+                {/* CT Cross-Section Plane */}
+                <div className="space-y-2 pt-0.5">
+                  <span className="block text-xs font-medium text-foreground">
+                    CT cross-section plane
+                  </span>
+                  <Tabs
+                    className="clinical-tabs clinical-tabs--grid clinical-tabs--cols-4"
+                    selectedKey={sliceAxis}
+                    onSelectionChange={(key) =>
+                      onSliceAxisChange(String(key) as SliceAxis)
+                    }
+                  >
+                    <Tabs.ListContainer>
+                      <Tabs.List aria-label="CT cross-section plane">
+                        {(
+                          [
+                            { id: 'none', label: 'Off' },
+                            { id: 'axial', label: 'Axial' },
+                            { id: 'coronal', label: 'Coronal' },
+                            { id: 'sagittal', label: 'Sagittal' },
+                          ] as const
+                        ).map((item) => (
+                          <Tabs.Tab key={item.id} id={item.id}>
+                            {item.label}
+                            <Tabs.Indicator />
+                          </Tabs.Tab>
+                        ))}
+                      </Tabs.List>
+                    </Tabs.ListContainer>
+                  </Tabs>
+
+                  {sliceAxis !== 'none' && (
+                    <Slider
+                      value={Math.round(slicePositionMm)}
+                      minValue={sliceRange.min}
+                      maxValue={sliceRange.max}
+                      step={1}
+                      onChange={(v) => onSlicePositionChange(sliderNum(v))}
+                      className="pt-1"
+                    >
+                      <Label className="text-[11px] font-medium text-muted">
+                        Slice plane ({sliceRange.axisLabel})
+                      </Label>
+                      <Slider.Output className="font-mono text-[11px] tabular-nums text-foreground">
+                        {() => `${slicePositionMm.toFixed(0)} mm`}
+                      </Slider.Output>
+                      <Slider.Track>
+                        <Slider.Fill />
+                        <Slider.Thumb />
+                      </Slider.Track>
+                    </Slider>
+                  )}
                 </div>
               </Accordion.Body>
             </Accordion.Panel>

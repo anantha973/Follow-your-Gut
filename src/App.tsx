@@ -88,10 +88,10 @@ export default function App() {
   const [sliceAxis, setSliceAxis] = useState<SliceAxis>('none');
   const [slicePositionMm, setSlicePositionMm] = useState(142);
 
-  const [showIsotherms, setShowIsotherms] = useState(true);
+  const [showIsotherms, setShowIsotherms] = useState(false);
   const [showHeatmap, setShowHeatmap] = useState(true);
   const [showCalipers, setShowCalipers] = useState(true);
-  const [showLabels, setShowLabels] = useState(true);
+  const [showLabels, setShowLabels] = useState(false);
   const [showTargetGuide, setShowTargetGuide] = useState(true);
 
   const [selectedOrganId, setSelectedOrganId] = useState<OrganId | null>(null);
@@ -681,6 +681,14 @@ export default function App() {
     }
   }, []);
 
+  const handleToggleHeatmap = useCallback(() => {
+    const next = !showHeatmap;
+    setShowHeatmap(next);
+    if (next) {
+      setShowIsotherms(false);
+    }
+  }, [showHeatmap]);
+
   const handleToggleWalkthrough = useCallback(() => {
     setWalkthroughOpen((wasOpen) => {
       if (!wasOpen) {
@@ -981,7 +989,7 @@ export default function App() {
 
             <ViewportOverlayBar
               showHeatmap={showHeatmap}
-              onToggleHeatmap={() => setShowHeatmap((v) => !v)}
+              onToggleHeatmap={handleToggleHeatmap}
               showCalipers={showCalipers}
               onToggleCalipers={() => setShowCalipers((v) => !v)}
               showLabels={showLabels}
