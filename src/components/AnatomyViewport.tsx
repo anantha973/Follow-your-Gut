@@ -24,10 +24,13 @@ import {
   getEffectiveDepthCurveTempsC,
 } from '../engine/cryoPhysics';
 import {
-  computeAllProximityReadings,
-  computeVagalBandCoverage,
+  computeProximityGeometryCache,
+  computeVagalBandDistances,
+  evaluateReadingsFromCache,
   evaluateStomachContainment,
+  evaluateVagalBandFromDistances,
   extractWorldSurfacePoints,
+  type ProximityGeometryCacheEntry,
   type SampledStructureGeometry,
 } from '../engine/distanceEngine';
 import {
@@ -638,7 +641,11 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
 
     // 9. Sampled Surface Vertex Cache + CT Slice Emitter
     let sampledStructures: SampledStructureGeometry[] = [];
+    let sampledStructuresVersion = 0;
     let latestReadings: ProximityReading[] = [];
+    let cachedGeoKey = '';
+    let cachedProximityGeo: ProximityGeometryCacheEntry[] = [];
+    let cachedBandDistances: Float32Array = new Float32Array(64);
 
     const GLB_VESSEL_LABELS: Record<string, string> = {
       Artery_2: 'Celiac & Gastric A.',
@@ -725,6 +732,8 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
       });
 
       sampledStructures = next;
+      sampledStructuresVersion++;
+      cachedGeoKey = '';
     };
 
     const _dummyMat = new THREE.Matrix4();
@@ -927,22 +936,50 @@ export const AnatomyViewport: React.FC<AnatomyViewportProps> = ({
         semiAxes,
       };
 
-      const readings = computeAllProximityReadings(
-        sampledStructures,
-        balloonPose,
+      const geoKey = [
+        sampledStructuresVersion,
+        cohort.hiatalShiftMm.toFixed(2),
+        cohort.wallThicknessOffsetMm.toFixed(2),
+        _balloonCenter.x.toFixed(2),
+        _balloonCenter.y.toFixed(2),
+        _balloonCenter.z.toFixed(2),
+        _balloonQuat.x.toFixed(4),
+        _balloonQuat.y.toFixed(4),
+        _balloonQuat.z.toFixed(4),
+        _balloonQuat.w.toFixed(4),
+        semiAxes.x.toFixed(2),
+        semiAxes.y.toFixed(2),
+        semiAxes.z.toFixed(2),
+      ].join('|');
+
+      if (geoKey !== cachedGeoKey) {
+        cachedGeoKey = geoKey;
+        cachedProximityGeo = computeProximityGeometryCache(
+          sampledStructures,
+          balloonPose,
+          cohort.wallThicknessOffsetMm,
+        );
+        cachedBandDistances = computeVagalBandDistances(
+          balloonPose,
+          cohort.hiatalShiftMm,
+          64,
+        );
+      }
+
+      const readings = evaluateReadingsFromCache(
+        cachedProximityGeo,
         c.freezeTimeSec,
         effInfl,
-        cohort.wallThicknessOffsetMm,
       );
       latestReadings = readings;
 
       // Vagal Target Coverage % across 64 samples along cardia-fundus ablation band
-      const { info: vagalCoverage, sampleTempsC } = computeVagalBandCoverage(
-        balloonPose,
-        c.freezeTimeSec,
-        effInfl,
-        cohort.hiatalShiftMm,
-      );
+      const { info: vagalCoverage, sampleTempsC } =
+        evaluateVagalBandFromDistances(
+          cachedBandDistances,
+          c.freezeTimeSec,
+          effInfl,
+        );
       anatomy.updateAblationBandColors(sampleTempsC);
 
       // Stomach & Esophagus Lumen Containment check

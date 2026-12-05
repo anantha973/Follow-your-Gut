@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Drawer, Tabs } from '@heroui/react';
 import {
   Moon,
@@ -50,8 +50,15 @@ import { RightInsightsRail } from './components/RightInsightsRail';
 import { ViewportOverlayBar } from './components/ViewportOverlayBar';
 import { ProcedureWalkthroughBar } from './components/ProcedureWalkthroughBar';
 import { CtSliceInset } from './components/CtSliceInset';
-import { GlbImportModal } from './components/GlbImportModal';
-import { ClinicalReportModal } from './components/ClinicalReportModal';
+
+const GlbImportModal = lazy(() =>
+  import('./components/GlbImportModal').then((m) => ({ default: m.GlbImportModal })),
+);
+const ClinicalReportModal = lazy(() =>
+  import('./components/ClinicalReportModal').then((m) => ({
+    default: m.ClinicalReportModal,
+  })),
+);
 
 function getInitialTheme(): ThemeMode {
   try {
@@ -1070,38 +1077,46 @@ export default function App() {
       </Drawer.Backdrop>
 
       {/* Multi-Format CAD & Model Manager Modal */}
-      <GlbImportModal
-        isOpen={glbModalOpen}
-        onClose={() => setGlbModalOpen(false)}
-        assetInfo={assetInfo}
-        assetError={assetError}
-        stomachCalibration={stomachCalibration}
-        catheterCalibration={catheterCalibration}
-        onStomachCalibrationChange={setStomachCalibration}
-        onCatheterCalibrationChange={setCatheterCalibration}
-        onSelectModel={(id) => loaderRef.current?.selectAnatomyModel(id)}
-        onLoadAbdomen={(f) =>
-          loaderRef.current?.loadAbdomenAsset(f) ?? Promise.resolve()
-        }
-        onLoadStomach={(f) =>
-          loaderRef.current?.loadStomachAsset(f) ?? Promise.resolve()
-        }
-        onLoadCatheter={(f) =>
-          loaderRef.current?.loadCatheterAsset(f) ?? Promise.resolve()
-        }
-        onResetProcedural={() => {
-          setStomachCalibration({ ...DEFAULT_CALIBRATION });
-          setCatheterCalibration({ ...DEFAULT_CALIBRATION });
-          loaderRef.current?.resetToProcedural();
-        }}
-      />
+      {glbModalOpen && (
+        <Suspense fallback={null}>
+          <GlbImportModal
+            isOpen={glbModalOpen}
+            onClose={() => setGlbModalOpen(false)}
+            assetInfo={assetInfo}
+            assetError={assetError}
+            stomachCalibration={stomachCalibration}
+            catheterCalibration={catheterCalibration}
+            onStomachCalibrationChange={setStomachCalibration}
+            onCatheterCalibrationChange={setCatheterCalibration}
+            onSelectModel={(id) => loaderRef.current?.selectAnatomyModel(id)}
+            onLoadAbdomen={(f) =>
+              loaderRef.current?.loadAbdomenAsset(f) ?? Promise.resolve()
+            }
+            onLoadStomach={(f) =>
+              loaderRef.current?.loadStomachAsset(f) ?? Promise.resolve()
+            }
+            onLoadCatheter={(f) =>
+              loaderRef.current?.loadCatheterAsset(f) ?? Promise.resolve()
+            }
+            onResetProcedural={() => {
+              setStomachCalibration({ ...DEFAULT_CALIBRATION });
+              setCatheterCalibration({ ...DEFAULT_CALIBRATION });
+              loaderRef.current?.resetToProcedural();
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Clinical Report & Live JSON Telemetry Modal */}
-      <ClinicalReportModal
-        isOpen={reportModalOpen}
-        onOpenChange={setReportModalOpen}
-        telemetry={telemetry}
-      />
+      {reportModalOpen && (
+        <Suspense fallback={null}>
+          <ClinicalReportModal
+            isOpen={reportModalOpen}
+            onOpenChange={setReportModalOpen}
+            telemetry={telemetry}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

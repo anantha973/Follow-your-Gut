@@ -240,19 +240,33 @@ function findClosestPointToEllipsoid(
   return { minDist, bestOx, bestOy, bestOz, bestBlx, bestBly, bestBlz };
 }
 
-export function computeAllProximityReadings(
+export interface ProximityGeometryCacheEntry {
+  id: OrganId;
+  label: string;
+  category: OrganCategory;
+  distanceMm: number;
+  within5Cm: boolean;
+  closestBalloonPt: [number, number, number];
+  closestOrganPt: [number, number, number];
+  clinicalNote: string;
+  subEntries?: Array<{ id: string; label: string; distanceMm: number }>;
+}
+
+/**
+ * Pre-computes pose-dependent balloon-to-structure surface distances.
+ * Can be reused across freeze-timer ticks when balloon pose & anatomy are unchanged.
+ */
+export function computeProximityGeometryCache(
   structures: SampledStructureGeometry[],
   balloon: BalloonEllipsoidPose,
-  freezeTimeSec: number,
-  inflationPct: number,
   wallThicknessOffsetMm = 0,
-): ProximityReading[] {
+): ProximityGeometryCacheEntry[] {
   _invQuat.copy(balloon.quaternion).invert();
   const a = balloon.semiAxes.x;
   const b = balloon.semiAxes.y;
   const c = balloon.semiAxes.z;
 
-  const readings: ProximityReading[] = [];
+  const entries: ProximityGeometryCacheEntry[] = [];
 
   for (const s of structures) {
     const pts = s.worldPoints;
@@ -266,25 +280,15 @@ export function computeAllProximityReadings(
       .add(balloon.center);
     _bestOrganWorld.set(hit.bestOx, hit.bestOy, hit.bestOz);
 
-    // Apply patient cohort wall/fat buffer offset strictly to off-target structures
     const rawDist = Number.isFinite(hit.minDist) ? Math.max(0, hit.minDist) : 999;
     const distanceMm =
       s.category === 'target_nerve'
         ? rawDist
         : Math.max(0, rawDist + wallThicknessOffsetMm);
 
-    const estimatedTempC = evaluateCryoTempC(distanceMm, freezeTimeSec, inflationPct);
-    const zone = classifyProximityZone(
-      s.category,
-      distanceMm,
-      estimatedTempC,
-      freezeTimeSec,
-      inflationPct,
-    );
-
-    let subReadings: VesselSubReading[] | undefined;
+    let subEntries: Array<{ id: string; label: string; distanceMm: number }> | undefined;
     if (s.subEntries && s.subEntries.length > 0) {
-      subReadings = [];
+      subEntries = [];
       for (const sub of s.subEntries) {
         if (sub.worldPoints.length < 3) continue;
         const subHit = findClosestPointToEllipsoid(
@@ -302,32 +306,20 @@ export function computeAllProximityReadings(
           s.category === 'target_nerve'
             ? subRaw
             : Math.max(0, subRaw + wallThicknessOffsetMm);
-        const subTempC = evaluateCryoTempC(subDistMm, freezeTimeSec, inflationPct);
-        const subZone = classifyProximityZone(
-          s.category,
-          subDistMm,
-          subTempC,
-          freezeTimeSec,
-          inflationPct,
-        );
-        subReadings.push({
+        subEntries.push({
           id: sub.id,
           label: sub.label,
           distanceMm: subDistMm,
-          estimatedTempC: subTempC,
-          zone: subZone,
         });
       }
-      subReadings.sort((r1, r2) => r1.distanceMm - r2.distanceMm);
+      subEntries.sort((r1, r2) => r1.distanceMm - r2.distanceMm);
     }
 
-    readings.push({
+    entries.push({
       id: s.id,
       label: s.label,
       category: s.category,
       distanceMm,
-      estimatedTempC,
-      zone,
       within5Cm: distanceMm <= 50,
       closestBalloonPt: [
         _bestBalloonWorld.x,
@@ -336,41 +328,109 @@ export function computeAllProximityReadings(
       ],
       closestOrganPt: [_bestOrganWorld.x, _bestOrganWorld.y, _bestOrganWorld.z],
       clinicalNote: s.clinicalNote,
-      ...(subReadings ? { subReadings } : {}),
+      ...(subEntries ? { subEntries } : {}),
     });
   }
 
-  readings.sort((r1, r2) => {
+  entries.sort((r1, r2) => {
     const t1 = r1.category === 'target_nerve' ? 0 : 1;
     const t2 = r2.category === 'target_nerve' ? 0 : 1;
     if (t1 !== t2) return t1 - t2;
     return r1.distanceMm - r2.distanceMm;
   });
 
-  return readings;
+  return entries;
 }
 
 /**
- * Evaluates what percentage of the proximal cardia-fundus ablation band reaches
- * therapeutic cryo-ablation temperature (<= -20 °C), plus returns per-sample
- * temperatures so the 3D ablation ring can colorize ablated vs. unablated segments.
+ * Evaluates O(K) cryo temperatures and risk classifications from cached geometric distances.
  */
-export function computeVagalBandCoverage(
+export function evaluateReadingsFromCache(
+  cache: ProximityGeometryCacheEntry[],
+  freezeTimeSec: number,
+  inflationPct: number,
+): ProximityReading[] {
+  return cache.map((entry) => {
+    const estimatedTempC = evaluateCryoTempC(
+      entry.distanceMm,
+      freezeTimeSec,
+      inflationPct,
+    );
+    const zone = classifyProximityZone(
+      entry.category,
+      entry.distanceMm,
+      estimatedTempC,
+      freezeTimeSec,
+      inflationPct,
+    );
+
+    let subReadings: VesselSubReading[] | undefined;
+    if (entry.subEntries) {
+      subReadings = entry.subEntries.map((sub) => {
+        const subTempC = evaluateCryoTempC(
+          sub.distanceMm,
+          freezeTimeSec,
+          inflationPct,
+        );
+        const subZone = classifyProximityZone(
+          entry.category,
+          sub.distanceMm,
+          subTempC,
+          freezeTimeSec,
+          inflationPct,
+        );
+        return {
+          id: sub.id,
+          label: sub.label,
+          distanceMm: sub.distanceMm,
+          estimatedTempC: subTempC,
+          zone: subZone,
+        };
+      });
+    }
+
+    return {
+      id: entry.id,
+      label: entry.label,
+      category: entry.category,
+      distanceMm: entry.distanceMm,
+      estimatedTempC,
+      zone,
+      within5Cm: entry.within5Cm,
+      closestBalloonPt: entry.closestBalloonPt,
+      closestOrganPt: entry.closestOrganPt,
+      clinicalNote: entry.clinicalNote,
+      ...(subReadings ? { subReadings } : {}),
+    };
+  });
+}
+
+export function computeAllProximityReadings(
+  structures: SampledStructureGeometry[],
   balloon: BalloonEllipsoidPose,
   freezeTimeSec: number,
   inflationPct: number,
+  wallThicknessOffsetMm = 0,
+): ProximityReading[] {
+  const cache = computeProximityGeometryCache(
+    structures,
+    balloon,
+    wallThicknessOffsetMm,
+  );
+  return evaluateReadingsFromCache(cache, freezeTimeSec, inflationPct);
+}
+
+export function computeVagalBandDistances(
+  balloon: BalloonEllipsoidPose,
   hiatalShiftMm = 0,
   sampleCount = 64,
-): { info: VagalCoverageInfo; sampleTempsC: Float32Array } {
+): Float32Array {
   _invQuat.copy(balloon.quaternion).invert();
   const a = balloon.semiAxes.x;
   const b = balloon.semiAxes.y;
   const c = balloon.semiAxes.z;
 
-  const sampleTempsC = new Float32Array(sampleCount);
-  let ablated = 0;
-  let sumTemp = 0;
-
+  const distancesMm = new Float32Array(sampleCount);
   for (let i = 0; i < sampleCount; i++) {
     const u = i / sampleCount;
     ABLATION_BAND_CURVE.getPointAt(u, _bandPt);
@@ -384,7 +444,7 @@ export function computeVagalBandCoverage(
       )
       .applyQuaternion(_invQuat);
 
-    const dMm = closestPointOnEllipsoid(
+    distancesMm[i] = closestPointOnEllipsoid(
       _localPt.x,
       _localPt.y,
       _localPt.z,
@@ -393,7 +453,22 @@ export function computeVagalBandCoverage(
       c,
       _closestLocal,
     );
-    const tempC = evaluateCryoTempC(dMm, freezeTimeSec, inflationPct);
+  }
+  return distancesMm;
+}
+
+export function evaluateVagalBandFromDistances(
+  distancesMm: Float32Array,
+  freezeTimeSec: number,
+  inflationPct: number,
+): { info: VagalCoverageInfo; sampleTempsC: Float32Array } {
+  const sampleCount = distancesMm.length;
+  const sampleTempsC = new Float32Array(sampleCount);
+  let ablated = 0;
+  let sumTemp = 0;
+
+  for (let i = 0; i < sampleCount; i++) {
+    const tempC = evaluateCryoTempC(distancesMm[i], freezeTimeSec, inflationPct);
     sampleTempsC[i] = tempC;
     sumTemp += tempC;
     if (tempC <= -20) {
@@ -410,6 +485,30 @@ export function computeVagalBandCoverage(
     },
     sampleTempsC,
   };
+}
+
+/**
+ * Evaluates what percentage of the proximal cardia-fundus ablation band reaches
+ * therapeutic cryo-ablation temperature (<= -20 °C), plus returns per-sample
+ * temperatures so the 3D ablation ring can colorize ablated vs. unablated segments.
+ */
+export function computeVagalBandCoverage(
+  balloon: BalloonEllipsoidPose,
+  freezeTimeSec: number,
+  inflationPct: number,
+  hiatalShiftMm = 0,
+  sampleCount = 64,
+): { info: VagalCoverageInfo; sampleTempsC: Float32Array } {
+  const distancesMm = computeVagalBandDistances(
+    balloon,
+    hiatalShiftMm,
+    sampleCount,
+  );
+  return evaluateVagalBandFromDistances(
+    distancesMm,
+    freezeTimeSec,
+    inflationPct,
+  );
 }
 
 /**
